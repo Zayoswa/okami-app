@@ -17,6 +17,14 @@ test("el RUT es obligatorio y debe tener un formato válido", () => {
   assert.equal(rutValidationError("12K45678-5"), "Ingresa un RUT válido, sin puntos y con guion. Ej: 12345678-5.");
 });
 
+test("el RUT tiene 7 u 8 dígitos antes del guion", () => {
+  assert.equal(rutValidationError("1122-K"), "El RUT debe tener 7 u 8 dígitos antes del guion. Ej: 12345678-5.");
+  assert.equal(rutValidationError("1-9"), "El RUT debe tener 7 u 8 dígitos antes del guion. Ej: 12345678-5.");
+  assert.equal(rutValidationError("123456789-2"), "El RUT debe tener 7 u 8 dígitos antes del guion. Ej: 12345678-5.");
+  assert.equal(rutValidationError("01234567-0"), "El RUT debe tener 7 u 8 dígitos antes del guion. Ej: 12345678-5.");
+  assert.equal(rutValidationError("1000005-K"), "", "un RUT de 7 dígitos sigue siendo válido");
+});
+
 test("normaliza para guardar y formatea para mostrar", () => {
   assert.equal(normalizeRut(" 12.345.678-k "), "12345678K");
   assert.equal(formatRut("123456785"), "12345678-5");

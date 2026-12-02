@@ -3,7 +3,7 @@ import { reservationStatuses } from "../data/reservationStatuses";
 import "./StatusMenu.css";
 
 // Botones para cambiar el estado de UNA sesión, a la vista (sin abrir menú).
-// Se usan en "Sesiones por cerrar" del Dashboard y en el detalle de una sesión del Calendario.
+// Se usan en "Sesiones por cerrar" del Dashboard y en el detalle de una sesión (semana de Reservas).
 // onChange(estado) guarda; si falla, el error aparece debajo de los botones.
 // options: estados que se ofrecen (por defecto los tres).
 export default function SessionStatusButtons({ sesion, onChange, options = reservationStatuses.map(({ estado }) => estado), label }) {

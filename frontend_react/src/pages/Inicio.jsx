@@ -11,10 +11,10 @@ const ICONS = {
   arriendos: <><rect x="2.5" y="6" width="19" height="13" rx="2" /><path d="M2.5 10h19" /><path d="M7 15h3" /></>,
   reservas: <><rect x="5" y="3.5" width="14" height="17.5" rx="2" /><path d="M9 3.5h6v3H9z" /><path d="M8.5 11h7" /><path d="M8.5 15h5" /></>,
   "mis-reservas": <><rect x="5" y="3.5" width="14" height="17.5" rx="2" /><path d="M9 3.5h6v3H9z" /><path d="m9 13 2 2 4-4" /></>,
-  calendario: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18" /><path d="M8 3v4" /><path d="M16 3v4" /></>,
   tatuadores: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" /><path d="M18.5 14.8c1.6.8 2.7 2.5 3 5.2" /></>,
   puestos: <><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" /></>,
   actividad: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  consentimientos: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4" /><path d="m9 14 2 2 4-4" /></>,
   alertas: <><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 21h4" /></>,
   documentacion: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4" /><path d="M9 12h6" /><path d="M9 16h6" /></>,
 };

@@ -3,7 +3,7 @@ import { reservationsRepository } from "../services/reservationsRepository.js";
 import { flattenSessions, isArchived } from "../utils/sessions.js";
 import useAutoRefresh from "./useAutoRefresh.js";
 
-// Datos compartidos por Reservas, Mis reservas, Calendario y Dashboard: reservas, puestos y tatuadores.
+// Datos compartidos por Reservas, Mis reservas (lista y semana) y Dashboard: reservas, puestos y tatuadores.
 // - reservas: las que siguen en la agenda; sesiones: sus sesiones en una lista plana.
 // - archivadas: las borradas, que quedan en el historial (solo las ve el admin o su tatuador).
 // Carga al abrir el módulo, recarga después de cada cambio propio y, en segundo plano,

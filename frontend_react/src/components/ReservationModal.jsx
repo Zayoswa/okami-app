@@ -5,8 +5,9 @@ import { isFutureReservationStart, todayInSantiago } from "../utils/calendar";
 import { artistConflicts, overlappingWithinReservation, puestoConflicts } from "../utils/sessions";
 import { formatRut, normalizeRut, rutValidationError, typedRut } from "../utils/rut";
 import { puestoBlockReason, puestoStateText, titularPuesto } from "../utils/puestos";
-import { cleanClientName, clientNameError } from "../utils/clientName";
+import { CLIENT_NAME_MAX, cleanClientName, clientNameError } from "../utils/clientName";
 import { formatPrice } from "../utils/format";
+import { ageOn } from "../utils/consentimientos";
 import "./ReservationModal.css";
 
 import Notice from "./Notice";
@@ -29,6 +30,13 @@ const ZONA_MAX = 80;
 const DISENO_MAX = 1000;
 
 // sesiones: todas las sesiones del estudio (lista plana) para detectar choques de puesto y tatuador.
+// La misma regla que valida el servidor: obligatoria, no futura y desde 1900.
+function birthdateError(value, today) {
+  if (!value) return "Ingresa la fecha de nacimiento del cliente.";
+  if (value > today || value < "1900-01-01") return "La fecha de nacimiento del cliente no es válida.";
+  return "";
+}
+
 export default function ReservationModal({ puestos, catalogos, user, reserva, sesiones, initialDate = "", initialPuesto = "", onSave, onClose }) {
   const dialogRef = useModalDialog();
   const today = todayInSantiago();
@@ -38,6 +46,8 @@ export default function ReservationModal({ puestos, catalogos, user, reserva, se
   // El cliente no tiene ficha propia: su nombre y RUT se guardan en la reserva.
   const [clienteNombre, setClienteNombre] = useState(reserva?.cliente ?? "");
   const [clienteRut, setClienteRut] = useState(formatRut(reserva?.clienteRut ?? ""));
+  // Se pide siempre: el consentimiento informado creado desde la reserva la trae completada.
+  const [clienteNacimiento, setClienteNacimiento] = useState(reserva?.clienteNacimiento ?? "");
   const [tatuadorId, setTatuadorId] = useState(user.role === "tatuador" ? user.id : reserva?.tatuadorId ?? "");
   const [precio, setPrecio] = useState(reserva?.precio ?? "");
   // Datos del tatuaje (opcionales): parte del cuerpo y nota con la descripción del diseño.
@@ -123,6 +133,11 @@ export default function ReservationModal({ puestos, catalogos, user, reserva, se
       setError(rutError);
       return;
     }
+    const birthError = birthdateError(clienteNacimiento, today);
+    if (birthError) {
+      setError(birthError);
+      return;
+    }
     if (!tatuadorId || precio === "" || !Number.isSafeInteger(price) || price < 0) {
       setError("Selecciona un tatuador e ingresa un precio entero igual o mayor a cero.");
       return;
@@ -145,6 +160,7 @@ export default function ReservationModal({ puestos, catalogos, user, reserva, se
         id: requestId,
         clienteNombre: cleanClientName(clienteNombre),
         clienteRut: normalizeRut(clienteRut),
+        clienteNacimiento,
         tatuadorId,
         precio: price,
         zonaCuerpo: zonaCuerpo.replace(/\s+/g, " ").trim(),
@@ -165,6 +181,8 @@ export default function ReservationModal({ puestos, catalogos, user, reserva, se
   // Avisos en línea: solo cuando ya se escribió algo en el campo.
   const rutStatus = clienteRut.trim() ? rutValidationError(clienteRut) : null;
   const nameStatus = clienteNombre.trim() ? clientNameError(clienteNombre) : "";
+  const birthStatus = clienteNacimiento ? birthdateError(clienteNacimiento, today) : "";
+  const age = clienteNacimiento && !birthStatus ? ageOn(clienteNacimiento, today) : null;
   const priceNumber = Number(precio);
   const hasPrice = precio !== "" && Number.isSafeInteger(priceNumber) && priceNumber >= 0;
 
@@ -185,16 +203,25 @@ export default function ReservationModal({ puestos, catalogos, user, reserva, se
           <section className="editor-step" aria-labelledby="step-cliente">
             <h3 id="step-cliente" className="editor-step-title"><span className="editor-step-number" aria-hidden="true">1</span>Cliente</h3>
 
-            <p className="editor-hint">El nombre y el RUT quedan guardados en esta reserva y sirven para encontrarla después.</p>
+            <p className="editor-hint">Estos datos quedan guardados en la reserva: sirven para encontrarla y el consentimiento informado los trae completados.</p>
             <div className="reservation-form-row">
               <label>Nombre del cliente
-                <input value={clienteNombre} onChange={(event) => { setClienteNombre(event.target.value); setError(""); }} onBlur={() => setClienteNombre(cleanClientName(clienteNombre))} maxLength={120} placeholder="Camila Rojas" aria-invalid={Boolean(nameStatus)} aria-describedby="nombre-ayuda" required autoFocus={!reserva} autoComplete="off" className={nameStatus ? "input-invalid" : ""} />
-                <small id="nombre-ayuda" className={`editor-hint${nameStatus ? " hint-error" : ""}`}>{nameStatus || "Solo letras: nombre y apellido."}</small>
+                <input value={clienteNombre} onChange={(event) => { setClienteNombre(event.target.value); setError(""); }} onBlur={() => setClienteNombre(cleanClientName(clienteNombre))} maxLength={CLIENT_NAME_MAX} placeholder="Camila Rojas" aria-invalid={Boolean(nameStatus)} aria-describedby="nombre-ayuda" required autoFocus={!reserva} autoComplete="off" className={nameStatus ? "input-invalid" : ""} />
+                <small id="nombre-ayuda" className={`editor-hint${nameStatus ? " hint-error" : ""}`}>{nameStatus || `Solo letras: nombre y apellido. ${clienteNombre.length} / ${CLIENT_NAME_MAX} caracteres.`}</small>
               </label>
               <label>RUT del cliente
                 <input value={clienteRut} onChange={(event) => { setClienteRut(typedRut(event.target.value)); setError(""); }} onBlur={() => setClienteRut(formatRut(clienteRut))} maxLength={11} placeholder="11222333-K" aria-describedby="rut-ayuda" aria-invalid={Boolean(rutStatus)} autoComplete="off" required className={rutStatus === "" ? "input-valid" : rutStatus ? "input-invalid" : ""} />
                 <small id="rut-ayuda" className={`editor-hint${rutStatus === "" ? " hint-ok" : rutStatus ? " hint-error" : ""}`}>
                   {rutStatus === "" ? "✓ RUT válido" : rutStatus || "Sin puntos y con guion antes del dígito verificador."}
+                </small>
+              </label>
+            </div>
+            <div className="reservation-form-row">
+              <label>Fecha de nacimiento
+                <input type="date" value={clienteNacimiento} onChange={(event) => { setClienteNacimiento(event.target.value); setError(""); }} min="1900-01-01" max={today} aria-describedby="nacimiento-ayuda" aria-invalid={Boolean(birthStatus)} required className={birthStatus ? "input-invalid" : ""} />
+                <small id="nacimiento-ayuda" className={`editor-hint${birthStatus || (age !== null && age < 18) ? " hint-error" : ""}`}>
+                  {birthStatus || (age === null ? "Obligatoria: se usa en el consentimiento informado."
+                    : age < 18 ? `${age} años: menor de edad, el consentimiento pedirá un representante legal.` : `${age} años.`)}
                 </small>
               </label>
             </div>

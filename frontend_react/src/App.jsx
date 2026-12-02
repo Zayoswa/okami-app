@@ -15,7 +15,6 @@ import Notice from "./components/Notice";
 // el <Suspense> de Dashboard muestra la pantalla de carga.
 const Reservas = lazy(() => import("./pages/Reservas"));
 const MisReservas = lazy(() => import("./pages/MisReservas"));
-const Calendario = lazy(() => import("./pages/Calendario"));
 const Tatuadores = lazy(() => import("./pages/Tatuadores"));
 const Gerencial = lazy(() => import("./pages/Gerencial"));
 const Arriendos = lazy(() => import("./pages/Arriendos"));
@@ -69,7 +68,8 @@ function App() {
         <Route path="tatuadores" element={<ModuleAccess user={user} moduleId="tatuadores"><Tatuadores user={user} /></ModuleAccess>} />
         <Route path="espacios" element={<ModuleAccess user={user} moduleId="puestos"><Espacios user={user} /></ModuleAccess>} />
         <Route path="consentimientos" element={<ModuleAccess user={user} moduleId="consentimientos"><Consentimientos user={user} /></ModuleAccess>} />
-        <Route path="calendario" element={<ModuleAccess user={user} moduleId="calendario"><Calendario user={user} /></ModuleAccess>} />
+        {/* El calendario de la semana ahora está dentro de Reservas / Mis reservas */}
+        <Route path="calendario" element={<Navigate to={user?.role === "tatuador" ? "/mis-reservas" : "/reservas"} replace />} />
       </Route>
 
       <Route path="*" element={<Navigate to={user ? homeForUser(user) : "/login"} replace />} />

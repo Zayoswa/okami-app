@@ -150,6 +150,26 @@ export function percentChange(actual, anterior) {
 
 // Ranking de tatuadores por ganancias entre dos fechas (sesiones completadas), de mayor a menor.
 // semana: { desde, hasta } para la columna de la semana seleccionada.
+// Los tatuadores con más trabajo en el período: sesiones completadas y agendadas (no las canceladas),
+// con lo que suman. De mayor a menor monto; con empate, más sesiones y luego por nombre. limit: cuántos.
+export function artistLeaderboard(reservas, desde, hasta, limit = 5) {
+  const rows = new Map();
+  for (const item of sessionsWithShare(reservas)) {
+    if (item.estado === "Cancelada" || !inRange(item.fecha, desde, hasta)) continue;
+    const { reserva } = item;
+    const key = reserva.tatuadorId ?? reserva.tatuador;
+    if (!rows.has(key)) rows.set(key, { id: key, nombre: reserva.tatuador, monto: 0, sesiones: 0, completadas: 0 });
+    const row = rows.get(key);
+    row.monto += item.ingreso;
+    row.sesiones += 1;
+    if (item.estado === "Completada") row.completadas += 1;
+  }
+  return [...rows.values()]
+    .map((row) => ({ ...row, monto: Math.round(row.monto) }))
+    .sort((a, b) => b.monto - a.monto || b.sesiones - a.sesiones || a.nombre.localeCompare(b.nombre, "es"))
+    .slice(0, limit);
+}
+
 export function artistRanking(reservas, desde, hasta, semana) {
   const rows = new Map();
   for (const item of sessionsWithShare(reservas)) {

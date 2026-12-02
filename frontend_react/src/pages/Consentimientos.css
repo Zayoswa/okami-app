@@ -170,4 +170,40 @@
     right: 14px;
     width: auto !important;
   }
+
+  /* Folio y fecha en una línea, el cliente destacado y debajo tatuador y trabajo con su etiqueta */
+  .consent-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 12px;
+    padding-right: 80px;
+  }
+
+  .consent-table .consent-folio,
+  .consent-table .consent-date {
+    display: inline-block;
+    width: auto;
+  }
+
+  .consent-table .consent-date {
+    align-self: end;
+    font-size: 12px;
+    color: var(--color-muted);
+  }
+
+  .consent-table .consent-client-cell {
+    grid-column: 1 / -1;
+    font-size: 15px;
+  }
+
+  .consent-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 1px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
 }

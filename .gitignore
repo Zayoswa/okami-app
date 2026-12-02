@@ -26,3 +26,28 @@ Thumbs.db
 # Herramientas locales de IA
 .claude/
 CLAUDE.md
+
+# Scripts SQL de uso manual (se pegan en el SQL Editor de Supabase: datos demo, limpiezas, diagnósticos).
+# Las migraciones (backend-fastapi/migrations/) sí van en el repositorio: son el esquema de la base.
+backend-fastapi/scripts/*.sql
+# Se mantiene porque docs/reservas-reales.md lo enlaza (vista de solo lectura antes de la migración 006).
+!backend-fastapi/scripts/vista_previa_006.sql
+
+# Material de la presentación y borradores (no son parte del código)
+docs/defensa/
+docs/expotic/
+docs/informe-final/*.docx
+capturas-app/
+
+# Instalación accidental en la raíz (el frontend tiene su propio package.json)
+/package.json
+/package-lock.json
+
+# Archivos temporales de Office, logs y cachés de herramientas
+~$*
+*.log
+.pytest_cache/
+.coverage
+htmlcov/
+frontend_react/coverage/
+.idea/

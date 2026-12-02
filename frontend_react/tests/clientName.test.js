@@ -12,3 +12,10 @@ test("el nombre del cliente es solo texto", () => {
   }
   assert.equal(cleanClientName("  camila   rojas  "), "camila rojas");
 });
+
+test("el nombre y apellido tiene un máximo de 60 caracteres", () => {
+  const largo = `${"Ana".padEnd(30, "a")} ${"Pérez".padEnd(30, "z")}`; // 61 caracteres
+  assert.match(clientNameError(largo), /hasta 60 caracteres/);
+  assert.equal(clientNameError(largo.slice(0, 60)), "");
+  assert.equal(clientNameError(`  ${"Ana".padEnd(28, "a")}    ${"Rojas".padEnd(28, "s")}  `), "", "los espacios repetidos no cuentan");
+});

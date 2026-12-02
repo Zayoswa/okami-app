@@ -3,12 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import ConsentModal from "../components/ConsentModal";
 import LoadingScreen from "../components/LoadingScreen";
 import Notice from "../components/Notice";
-import { authBlob, authRequest } from "../services/authService";
+import { authRequest } from "../services/authService";
+import { openConsentPdf } from "../services/consentPdf";
 import { reservationsRepository } from "../services/reservationsRepository";
 import { todayInSantiago } from "../utils/calendar";
 import { folioLabel } from "../utils/consentimientos";
 import { formatDate } from "../utils/format";
-import { formatRut, normalizeRut } from "../utils/rut";
+import { normalizeRut } from "../utils/rut";
 import { isArchived } from "../utils/sessions";
 import "./Consentimientos.css";
 
@@ -23,6 +24,8 @@ export default function Consentimientos({ user }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState(null);
   const [search, setSearch] = useState("");
+  // Búsqueda por RUT o folio: la lista no trae el RUT del cliente (no se muestra), así que la hace el servidor.
+  const [serverMatches, setServerMatches] = useState({ query: "", ids: new Set() });
   const [creating, setCreating] = useState(() => params.has("reserva"));
   const [opening, setOpening] = useState("");
   const initialReservaId = params.get("reserva") ?? "";
@@ -46,37 +49,36 @@ export default function Consentimientos({ user }) {
     return () => { active = false; };
   }, []);
 
+  const rutQuery = /^[\d.\-kK ]+$/.test(search.trim()) && normalizeRut(search).length >= 3 ? normalizeRut(search) : "";
+
+  useEffect(() => {
+    if (!rutQuery) return undefined;
+    let active = true;
+    const timer = setTimeout(() => {
+      authRequest(`/api/consentimientos?q=${encodeURIComponent(rutQuery)}`)
+        .then((rows) => { if (active) setServerMatches({ query: rutQuery, ids: new Set(rows.map((row) => row.id)) }); })
+        .catch(() => { if (active) setServerMatches({ query: rutQuery, ids: new Set() }); });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [rutQuery]);
+
   const visibles = useMemo(() => {
     const text = search.trim().toLowerCase();
     if (!text) return consentimientos;
-    const rut = normalizeRut(text);
     return consentimientos.filter((item) => item.cliente.toLowerCase().includes(text)
       || item.tatuador.toLowerCase().includes(text)
-      || (rut.length >= 3 && item.clienteRut.includes(rut))
-      || folioLabel(item.folio).includes(text));
-  }, [consentimientos, search]);
+      || folioLabel(item.folio).includes(text)
+      || (rutQuery && serverMatches.query === rutQuery && serverMatches.ids.has(item.id)));
+  }, [consentimientos, search, rutQuery, serverMatches]);
 
-  // Abre el PDF en una pestaña nueva (desde ahí se imprime o se descarga). La pestaña se abre antes de la
-  // descarga para que el navegador no la bloquee; si igual se bloquea, se descarga el archivo.
+  // Abre el PDF en una pestaña nueva (desde ahí se imprime o se descarga).
   async function openPdf(consentimiento) {
     setOpening(consentimiento.id);
     setError("");
-    const tab = window.open("", "_blank");
     try {
-      const blob = await authBlob(`/api/consentimientos/${encodeURIComponent(consentimiento.id)}/pdf`);
-      const url = URL.createObjectURL(blob);
-      if (tab) {
-        tab.location.href = url;
-      } else {
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `consentimiento-${folioLabel(consentimiento.folio)}.pdf`;
-        link.click();
-      }
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      await openConsentPdf(consentimiento);
     } catch (pdfError) {
-      tab?.close();
-      setError(pdfError instanceof Error ? pdfError.message : "No se pudo abrir el PDF.");
+      setError(pdfError.message);
     } finally {
       setOpening("");
     }
@@ -97,7 +99,7 @@ export default function Consentimientos({ user }) {
 
   return (
     <section className="consent-page">
-      <div className="consent-header">
+      <div className="consent-header page-header">
         <div>
           <h1>Consentimientos</h1>
           <p className="dashboard-description">
@@ -143,13 +145,12 @@ export default function Consentimientos({ user }) {
               {visibles.map((item) => (
                 <tr key={item.id}>
                   <td className="consent-folio">{folioLabel(item.folio)}</td>
-                  <td><time dateTime={item.fecha}>{formatDate(item.fecha)}</time></td>
-                  <td>
-                    <span className="consent-client">{item.cliente}</span>
-                    <span className="consent-sub">{formatRut(item.clienteRut)}{item.menorDeEdad && <span className="consent-minor">Menor de edad</span>}</span>
+                  <td className="consent-date"><time dateTime={item.fecha}>{formatDate(item.fecha)}</time></td>
+                  <td className="consent-client-cell">
+                    <span className="consent-client">{item.cliente}{item.menorDeEdad && <span className="consent-minor">Menor de edad</span>}</span>
                   </td>
-                  {user.role !== "tatuador" && <td>{item.tatuador}</td>}
-                  <td>
+                  {user.role !== "tatuador" && <td data-label="Tatuador">{item.tatuador}</td>}
+                  <td data-label="Trabajo">
                     <span>{item.zonaCuerpo}</span>
                     <span className="consent-sub">{item.tipoTatuaje}</span>
                   </td>

@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oswald:wght@500;600&display=swap");
 
 /* =========================
    PALETA DE OKAMI
@@ -12,8 +12,8 @@
   --color-bg: #e9e4da;
   --color-surface: #ffffff;
   --color-surface-muted: #f6f3ed;
-  --color-panel: #f0f0ee;     /* tarjetas y paneles de todos los módulos: blanco opaco neutro (sin tono amarillo) */
-  --color-panel-border: #c8c8c3; /* borde de las tarjetas: gris neutro, marca el contorno sobre el fondo beige */
+  --color-panel: #dededa;     /* tarjetas y paneles de todos los módulos: gris medio que se despega del fondo beige */
+  --color-panel-border: #a9a9a2; /* borde de las tarjetas: gris más oscuro, marca el contorno sobre el fondo beige */
   --color-highlight: #fffaf0; /* día seleccionado en el calendario */
 
   /* Bordes */
@@ -62,7 +62,7 @@
   --chart-grid: #ece7de;
 
   /* Sombra de tarjetas */
-  --shadow-card: 0 1px 2px rgba(23, 24, 22, 0.06), 0 6px 16px rgba(23, 24, 22, 0.07);
+  --shadow-card: 0 1px 2px rgba(23, 24, 22, 0.1), 0 6px 16px rgba(23, 24, 22, 0.1);
   --shadow-card-hover: 0 2px 4px rgba(23, 24, 22, 0.08), 0 10px 24px rgba(23, 24, 22, 0.1);
 
   font-family: "Inter", sans-serif;
@@ -95,56 +95,6 @@ input {
 
 p {
   margin: 0;
-}
-
-/* =========================
-   NÚMERO DE PUESTO DE FONDO
-   Uso: className="puesto-numero-fondo" data-numero="3"
-   Dibuja el número gigante a la derecha, semitransparente.
-   Verde si el puesto está disponible, rojo si no (mismo color que su borde).
-   Ajusta la visibilidad con --puesto-numero-opacidad.
-========================= */
-
-.puesto-numero-fondo {
-  --puesto-numero-opacidad: 0.3;
-  position: relative;
-  overflow: hidden;
-  isolation: isolate; /* el número queda detrás del contenido de la tarjeta */
-}
-
-.puesto-numero-fondo::after {
-  content: attr(data-numero);
-  content: attr(data-numero) / ""; /* lectores de pantalla lo ignoran */
-
-  position: absolute;
-  right: 0.2em;
-  bottom: 0.02em;
-  z-index: -1;
-
-  font-size: 70px;
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.06em;
-
-  color: var(--color-success);
-  opacity: var(--puesto-numero-opacidad);
-
-  pointer-events: none;
-  user-select: none;
-}
-
-.reserva-espacio-full.puesto-numero-fondo::after,
-.espacio-card-off.puesto-numero-fondo::after,
-.calendar-space-unavailable.puesto-numero-fondo::after {
-  color: var(--color-danger);
-  opacity: 0.24;
-}
-
-/* Variante para tarjetas altas (columnas de la agenda): el número va arriba */
-.puesto-numero-fondo--arriba::after {
-  top: -0.12em;
-  bottom: auto;
-  font-size: 96px;
 }
 
 /* =========================

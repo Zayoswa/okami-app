@@ -39,6 +39,128 @@
   text-align: center;
 }
 
+/* Dashboard: accesos rápidos del período en un solo control segmentado, y al lado ‹ período › */
+.period-presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 999px;
+  background: var(--color-panel);
+}
+
+.period-preset {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.period-preset:hover {
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+.period-preset:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 1px;
+}
+
+.period-preset.is-active {
+  background: var(--color-dark);
+  color: var(--color-on-dark);
+}
+
+/* Personalizado: un recuadro debajo de la barra con "Desde [mes] hasta [mes]" y Aplicar */
+.gerencial-period {
+  position: relative;
+}
+
+.period-custom {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.period-custom label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.period-custom select {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.period-custom-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.period-custom .reservation-button {
+  min-height: 38px;
+  padding: 8px 14px;
+}
+
+.period-custom-error {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-danger);
+}
+
+.period-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.period-nav .gerencial-period-label {
+  min-width: 250px;
+}
+
+.gerencial-period-label::first-letter {
+  text-transform: uppercase;
+}
+
+.gerencial-rent-extra {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.gerencial-rent-extra strong {
+  color: var(--color-text);
+}
+
 /* ---------- Arriendo del mes ---------- */
 
 .gerencial-rent {
@@ -76,6 +198,8 @@
 }
 
 .gerencial-rent-link {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
   color: var(--color-gold-text);
@@ -147,12 +271,202 @@
   gap: 16px;
 }
 
-/* Columna derecha del Dashboard: modalidad, uso de puestos y sesiones, una debajo de otra,
-   al lado de Cobro por tatuador (que crece con la cantidad de tatuadores) */
-.gerencial-stack {
+/* Arriendo: el gráfico por mes (ancho) junto a la modalidad; debajo, cobro por tatuador a lo ancho */
+.gerencial-grid--rent {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+
+/* Leaderboard "Tatuadores del mes", debajo del arriendo por modalidad */
+.leaderboard {
   display: grid;
-  gap: 16px;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1.5px solid var(--color-text);
+}
+
+.leaderboard h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.leaderboard-help {
+  margin: -6px 0 0;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.leaderboard-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leaderboard-item {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--color-panel-border);
+  font-size: 13px;
+}
+
+.leaderboard-item:last-child {
+  border-bottom: 0;
+}
+
+.leaderboard-rank {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Podio: oro, plata y bronce */
+.leaderboard-item--1 .leaderboard-rank {
+  border-color: #b8892f;
+  background: #d9a441;
+  color: #2a2110;
+}
+
+.leaderboard-item--2 .leaderboard-rank {
+  border-color: #8d918f;
+  background: #c4c7c5;
+  color: #222;
+}
+
+.leaderboard-item--3 .leaderboard-rank {
+  border-color: #9a6237;
+  background: #c48552;
+  color: #24160c;
+}
+
+.leaderboard-name {
+  display: grid;
   min-width: 0;
+  font-weight: 600;
+}
+
+.leaderboard-name small {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leaderboard-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Operación: por cerrar, próximas y uso de los puestos en una fila */
+.gerencial-ops {
+  margin-top: 44px;
+}
+
+.gerencial-ops .gerencial-section-title {
+  margin-bottom: 16px;
+}
+
+.gerencial-grid--ops {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Pestañas de Cobro por tatuador (por cobrar / pagados / todos), con su conteo */
+.gerencial-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gerencial-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gerencial-tab:hover {
+  border-color: var(--color-dark);
+}
+
+.gerencial-tab:focus-visible,
+.gerencial-more:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+.gerencial-tab-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-panel);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.gerencial-tab.is-active {
+  border-color: var(--color-dark);
+  background: var(--color-dark);
+  color: var(--color-on-dark);
+}
+
+.gerencial-tab.is-active .gerencial-tab-count {
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--color-on-dark);
+}
+
+/* Por cobrar: su conteo en rojo, es lo que hay que gestionar */
+.gerencial-tab--por-cobrar .gerencial-tab-count {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.gerencial-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.gerencial-pagination span {
+  font-size: 12px;
+  color: var(--color-text-soft);
+}
+
+/* "Ver los N puestos": enlace dentro de la tarjeta, sin peso de botón */
+.gerencial-more {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-gold-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .chart-card {
@@ -496,9 +810,21 @@
   color: var(--color-muted);
 }
 
+/* En la fila de Operación las tarjetas son angostas: fecha y puesto arriba, cliente y tatuador debajo */
+.gerencial-grid--ops .gerencial-sessions li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 2px;
+}
+
+.gerencial-grid--ops .gerencial-sessions-who {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
 /* Sesión por cerrar: los botones Completada / Cancelada van en su propia fila */
 .gerencial-sessions .session-status-buttons {
   grid-column: 1 / -1;
+  margin-top: 6px;
 }
 
 .gerencial-sessions .gerencial-sessions-more {
@@ -526,11 +852,25 @@
   .gerencial-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* Por cerrar y próximas lado a lado; uso de los puestos debajo, a lo ancho */
+  .gerencial-grid--ops {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gerencial-grid--ops > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .gerencial-grid--rent {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 760px) {
   .gerencial-kpis,
-  .gerencial-grid {
+  .gerencial-grid,
+  .gerencial-grid--ops {
     grid-template-columns: 1fr;
   }
 
@@ -694,11 +1034,20 @@
 }
 
 /* Cobro por tatuador */
+/* Dos columnas en pantallas anchas: una página de 6 tatuadores son 3 filas */
 .rent-artists {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+@media (max-width: 900px) {
+  .rent-artists {
+    grid-template-columns: 1fr;
+  }
 }
 
 .rent-artists li {
@@ -799,7 +1148,7 @@
   display: grid;
   grid-template-columns: minmax(220px, 1fr) 2fr;
   gap: 14px;
-  align-items: start;
+  align-items: stretch; /* las dos tarjetas terminan a la misma altura */
 }
 
 .gerencial-sales-kpis {
@@ -832,4 +1181,50 @@
 /* Mi panel: el KPI del arriendo propio lleva más texto */
 .kpi--rent .kpi-delta {
   line-height: 1.5;
+}
+
+/* Celular: ‹ mes › y "Este mes" en una sola fila */
+@media (max-width: 640px) {
+  .gerencial-period-label--month {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* Celular: los accesos rápidos a lo ancho (se acomodan en dos filas si no caben) y debajo ‹ período › */
+@media (max-width: 760px) {
+  .period-presets {
+    width: 100%;
+    border-radius: 16px;
+  }
+
+  .period-preset {
+    flex: 1 0 auto;
+    padding: 7px 6px;
+    font-size: 12px;
+  }
+
+  .gerencial-rent-header {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .period-custom {
+    right: 0;
+  }
+
+  .period-custom label {
+    flex: 1 1 140px;
+  }
+
+  .period-nav {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .period-nav .gerencial-period-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+  }
 }

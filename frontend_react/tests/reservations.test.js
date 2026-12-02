@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterReservationList } from "../src/utils/filterReservations.js";
+import { filterReservationList, reservationArtists } from "../src/utils/filterReservations.js";
 import {
   artistConflicts, completedSessions, flattenSessions, overlappingWithinReservation,
   puestoConflicts, reservationRange, reservationStatus,
@@ -60,34 +60,47 @@ test("detecta sesiones de la misma reserva que se cruzan", () => {
   assert.equal(overlappingWithinReservation(sessions).size, 0);
 });
 
-test("los filtros del listado combinan nombre, fecha y estado", () => {
+test("los filtros del listado combinan cliente, tatuador, fecha y estado", () => {
   const rows = [
-    reservation("a", [session("a1", { fecha: "2026-11-10" })], { cliente: "José Pérez", tatuador: "Ana" }),
-    reservation("b", [session("b1", { fecha: "2026-11-12", estado: "Cancelada" })], { cliente: "Marta Soto", tatuador: "Bruno" }),
-    reservation("c", [session("c1", { fecha: "2026-11-10" }), session("c2", { fecha: "2026-11-20" })], { cliente: "Luis Rojas", tatuador: "Ana" }),
+    reservation("a", [session("a1", { fecha: "2026-11-10" })], { cliente: "José Pérez", tatuador: "Ana", tatuadorId: "t1" }),
+    reservation("b", [session("b1", { fecha: "2026-11-12", estado: "Cancelada" })], { cliente: "Marta Soto", tatuador: "Bruno", tatuadorId: "t2" }),
+    reservation("c", [session("c1", { fecha: "2026-11-10" }), session("c2", { fecha: "2026-11-20" })], { cliente: "Luis Rojas", tatuador: "Ana", tatuadorId: "t1" }),
   ];
   const ids = (filters) => filterReservationList(rows, filters).map(({ id }) => id);
   assert.deepEqual(ids({}), ["a", "b", "c"]);
   assert.deepEqual(ids({ busqueda: "jose" }), ["a"]);
-  assert.deepEqual(ids({ busqueda: "ANA" }), ["a", "c"]);
+  assert.deepEqual(ids({ busqueda: "ANA" }), [], "el buscador es solo del cliente: el tatuador tiene su selector");
+  assert.deepEqual(ids({ tatuador: "t1" }), ["a", "c"]);
   assert.deepEqual(ids({ fecha: "2026-11-20" }), ["c"]);
   assert.deepEqual(ids({ estado: "Cancelada" }), ["b"]);
-  assert.deepEqual(ids({ busqueda: "ana", fecha: "2026-11-10", estado: "Programada" }), ["a", "c"]);
-  assert.deepEqual(ids({ busqueda: "bruno", estado: "Programada" }), []);
+  assert.deepEqual(ids({ tatuador: "t1", fecha: "2026-11-10", estado: "Programada" }), ["a", "c"]);
+  assert.deepEqual(ids({ tatuador: "t2", estado: "Programada" }), []);
 });
 
-test("el buscador encuentra reservas por el RUT del cliente, con o sin formato", () => {
+test("el buscador ya no busca por RUT", () => {
+  const rows = [reservation("a", undefined, { cliente: "José Pérez", clienteRut: "123456785" })];
+  assert.deepEqual(filterReservationList(rows, { busqueda: "12345678" }), []);
+});
+
+test("filtra por consentimiento generado o sin generar", () => {
   const rows = [
-    reservation("a", undefined, { cliente: "José Pérez", clienteRut: "123456785" }),
-    reservation("b", undefined, { cliente: "Marta Soto", clienteRut: "10000013K" }),
-    reservation("c", undefined, { cliente: "Sin RUT" }),
+    reservation("a", undefined, { cliente: "Con folio", consentimiento: { id: "x", folio: 12, total: 1 } }),
+    reservation("b", undefined, { cliente: "Sin folio", consentimiento: null }),
+    reservation("c", undefined, { tatuador: "Otro" }), // de otro tatuador: sin el dato
   ];
-  const ids = (busqueda) => filterReservationList(rows, { busqueda }).map(({ id }) => id);
-  assert.deepEqual(ids("12.345.678-5"), ["a"]);
-  assert.deepEqual(ids("12345678"), ["a"]);
-  assert.deepEqual(ids("10000013-k"), ["b"]);
-  assert.deepEqual(ids("999"), []);
-  assert.deepEqual(ids("marta"), ["b"], "el nombre sigue funcionando");
+  const ids = (consentimiento) => filterReservationList(rows, { consentimiento }).map(({ id }) => id);
+  assert.deepEqual(ids(""), ["a", "b", "c"]);
+  assert.deepEqual(ids("generado"), ["a"]);
+  assert.deepEqual(ids("sin-generar"), ["b"]);
+});
+
+test("el selector de tatuadores sale de las reservas, sin repetir y por nombre", () => {
+  const rows = [
+    reservation("a", undefined, { tatuador: "Bruno", tatuadorId: "t2" }),
+    reservation("b", undefined, { tatuador: "Ana", tatuadorId: "t1" }),
+    reservation("c", undefined, { tatuador: "Bruno", tatuadorId: "t2" }),
+  ];
+  assert.deepEqual(reservationArtists(rows), [{ id: "t1", nombre: "Ana" }, { id: "t2", nombre: "Bruno" }]);
 });
 
 test("una reserva con fecha de borrado está en el historial", async () => {

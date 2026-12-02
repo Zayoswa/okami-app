@@ -12,6 +12,13 @@ export function ownsReservation(user, reserva) {
 }
 
 export function canManageReservation(user, reserva) {
-  // Admin y recepción gestionan todas las reservas (recepción, desde el Calendario).
+  // Admin y recepción gestionan todas las reservas .
   return user?.role === "admin" || user?.role === "recepcion" || (user?.role === "tatuador" && ownsReservation(user, reserva));
+}
+
+// Nombre del rol para mostrar (la base guarda "admin", "recepcion" y "tatuador").
+export const ROLE_LABELS = { admin: "Administrador", recepcion: "Recepción", tatuador: "Tatuador" };
+
+export function roleLabel(role) {
+  return ROLE_LABELS[role] ?? "";
 }

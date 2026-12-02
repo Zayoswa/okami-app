@@ -72,3 +72,38 @@ export function puestoStateText(estado) {
   if (value === "mantenimiento") return "en mantenimiento";
   return value || "sin estado";
 }
+
+// Día de un puesto en miniatura (Espacios): sus sesiones de hoy como bloques sobre una franja horaria.
+// La franja va de 10:00 a 22:00 y se amplía si alguna sesión empieza antes o termina después.
+// Cada bloque: { id, left, width } en % de la franja y `tono`:
+//   "completada", "encurso" (ahora mismo), "programada" o "pendiente" (ya terminó y nadie la cerró).
+// Las canceladas no ocupan el puesto y no se dibujan. `ahora` es la posición de la hora actual en %, o null.
+const toMinutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+export function puestoDay(sesiones, puestoId, fecha, hora) {
+  const delDia = sesiones
+    .filter((item) => item.puestoId === puestoId && item.fecha === fecha && item.estado !== "Cancelada")
+    .sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
+  const inicio = Math.min(10 * 60, ...delDia.map((item) => toMinutes(item.horaInicio)));
+  const fin = Math.max(22 * 60, ...delDia.map((item) => toMinutes(item.horaFin)));
+  const pos = (minutos) => ((minutos - inicio) / (fin - inicio)) * 100;
+  const tono = (item) => {
+    if (item.estado === "Completada") return "completada";
+    if (item.horaInicio <= hora && hora < item.horaFin) return "encurso";
+    return item.horaFin <= hora ? "pendiente" : "programada";
+  };
+  const ahora = toMinutes(hora);
+  return {
+    sesiones: delDia.length,
+    desde: `${String(Math.floor(inicio / 60)).padStart(2, "0")}:00`,
+    hasta: `${String(Math.ceil(fin / 60)).padStart(2, "0")}:00`,
+    bloques: delDia.map((item) => ({
+      id: item.id,
+      left: pos(toMinutes(item.horaInicio)),
+      width: Math.max(pos(toMinutes(item.horaFin)) - pos(toMinutes(item.horaInicio)), 1.5),
+      tono: tono(item),
+      label: `${item.horaInicio}–${item.horaFin} · ${item.tatuador}`,
+    })),
+    ahora: ahora >= inicio && ahora <= fin ? pos(ahora) : null,
+  };
+}

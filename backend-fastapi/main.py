@@ -224,8 +224,26 @@ class CreateUser(BaseModel):
     rol: int = Field(gt=0)
     # Solo los tatuadores tienen modalidad (define su arriendo); para un admin se ignora.
     modalidad: int | None = Field(default=None, gt=0)
+    # RUT del tatuador (obligatorio para tatuadores, migración 022): el consentimiento informado lo toma de aquí.
+    rut: str | None = Field(default=None, max_length=16)
     # Se acepta por compatibilidad con el formulario, pero una cuenta nueva siempre queda activa.
     activo: bool = True
+
+
+class ArtistRutRequest(BaseModel):
+    rut: str = Field(max_length=16)
+
+
+DUPLICATE_RUT = "Ya hay otro usuario registrado con ese RUT."
+
+
+def artist_rut(value):
+    """RUT canónico del tatuador y su error ('' si es válido)."""
+    return normalize_rut(value), labeled_rut_error(value, 'del tatuador')
+
+
+def is_duplicate(exc):
+    return isinstance(exc, APIError) and exc.code == "23505"
 
 
 class SessionRequest(BaseModel):
@@ -272,6 +290,8 @@ class ReservationRequest(BaseModel):
     # Datos del tatuaje (opcionales): parte del cuerpo y nota con la descripción del diseño.
     zonaCuerpo: str | None = Field(default=None, max_length=200)
     descripcionDiseno: str | None = Field(default=None, max_length=3000)
+    # Obligatoria al guardar (se valida aparte para responder en español). El consentimiento la toma de aquí.
+    clienteNacimiento: date | None = None
 
 
 class ReservationCreate(ReservationRequest):
@@ -360,7 +380,10 @@ def password(data: PasswordRequest, jwt: str = Depends(token), user=Depends(get_
 def users(admin=Depends(require_staff)):
     try:
         db = client(admin=True)
-        rows = db.table("usuarios").select("id,nombre,rol,modalidad,activo,creado_en").order("nombre").execute().data
+        try:
+            rows = db.table("usuarios").select("id,nombre,rol,modalidad,activo,creado_en,rut").order("nombre").execute().data
+        except Exception:  # noqa: BLE001 - sin la migración 022 se listan igual, sin RUT
+            rows = db.table("usuarios").select("id,nombre,rol,modalidad,activo,creado_en").order("nombre").execute().data
         roles = {r["id"]: r["nombre"].strip().lower() for r in db.table("rol").select("id,nombre").execute().data}
         return [{**r, "role": roles.get(r["rol"], "")} for r in rows]
     except HTTPException:
@@ -655,6 +678,33 @@ def delete_artist(user_id: UUID, admin=Depends(require_admin)):
     return {"message": f"{nombre} fue borrado definitivamente.", "authDeleted": True, **result}
 
 
+# RUT del tatuador (migración 022). Lo registra o corrige administración o recepción; el tatuador no lo cambia.
+@app.patch("/api/usuarios/{user_id}/rut")
+def change_artist_rut(user_id: UUID, data: ArtistRutRequest, admin=Depends(require_staff)):
+    rut, error = artist_rut(data.rut)
+    if error:
+        raise HTTPException(422, error)
+    try:
+        db = client(admin=True)
+        rows = db.table("usuarios").select("id,nombre,rol,rut").eq("id", str(user_id)).execute().data
+        if not rows:
+            raise HTTPException(404, "Usuario no encontrado.")
+        roles = db.table("rol").select("nombre").eq("id", rows[0]["rol"]).execute().data
+        if not roles or roles[0]["nombre"].strip().lower() != "tatuador":
+            raise HTTPException(403, "Solo se registra el RUT de los tatuadores.")
+        if rows[0].get("rut") != rut:
+            db.table("usuarios").update({"rut": rut}).eq("id", str(user_id)).execute()
+            log_event(admin, "tatuador", "rut",
+                      f"{'Corrigió' if rows[0].get('rut') else 'Registró'} el RUT de {rows[0]['nombre']}.", user_id)
+        return {"ok": True, "rut": rut}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if is_duplicate(exc):
+            raise HTTPException(409, DUPLICATE_RUT) from exc
+        raise HTTPException(503, "No se pudo guardar el RUT. Comprueba la migración 022 en Supabase.") from exc
+
+
 class ModalityRequest(BaseModel):
     modalidad: int | None = Field(default=None, gt=0)
 
@@ -787,33 +837,74 @@ def tattoo_details_error(zona, diseno):
     return ''
 
 
+def birthdate_error(nacimiento, hoy):
+    if nacimiento is None:
+        return 'Ingresa la fecha de nacimiento del cliente.'
+    if nacimiento > hoy or nacimiento.year < 1900:
+        return 'La fecha de nacimiento del cliente no es válida.'
+    return ''
+
+
 def with_tattoo_details(rows):
-    """Agrega zonaCuerpo y descripcionDiseno a las reservas cuyo detalle ve el usuario (las que traen cliente).
-    En reservas de otros tatuadores no se agregan, igual que el cliente y el precio."""
+    """Agrega zonaCuerpo, descripcionDiseno y clienteNacimiento a las reservas cuyo detalle ve el usuario (las que
+    traen cliente). En reservas de otros tatuadores no se agregan, igual que el cliente y el precio."""
+    if not isinstance(rows, list):
+        return rows
+    ids = [str(row['id']) for row in rows if isinstance(row, dict) and 'cliente' in row]
+    if not ids:
+        return rows
+    datos = None
+    # Sin la migración 021 se leen igual la zona y el diseño; sin la 017 la agenda sigue, solo sin estos datos.
+    for columnas in ('id,zona_cuerpo,descripcion_diseno,cliente_nacimiento', 'id,zona_cuerpo,descripcion_diseno'):
+        try:
+            datos = {str(x['id']): x for x in client(admin=True).table('reservas')
+                     .select(columnas).in_('id', ids).execute().data}
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    if datos is None:
+        return rows
+    for row in rows:
+        if isinstance(row, dict) and str(row.get('id')) in datos:
+            fila = datos[str(row['id'])]
+            row['zonaCuerpo'] = fila.get('zona_cuerpo')
+            row['descripcionDiseno'] = fila.get('descripcion_diseno')
+            row['clienteNacimiento'] = fila.get('cliente_nacimiento')
+    return rows
+
+
+def with_consents(rows):
+    """Agrega `consentimiento` a las reservas cuyo detalle ve el usuario: el último consentimiento ligado a la reserva
+    ({id, folio, total}) o None si no tiene. Solo número de folio: los datos del cliente siguen solo en el PDF."""
     if not isinstance(rows, list):
         return rows
     ids = [str(row['id']) for row in rows if isinstance(row, dict) and 'cliente' in row]
     if not ids:
         return rows
     try:
-        datos = {str(x['id']): x for x in client(admin=True).table('reservas')
-                 .select('id,zona_cuerpo,descripcion_diseno').in_('id', ids).execute().data}
-    except Exception:  # noqa: BLE001 - sin la migración 017 la agenda sigue funcionando, solo sin estos datos
+        filas = (client(admin=True).table('consentimientos').select('id,folio,reserva')
+                 .in_('reserva', ids).order('folio', desc=True).execute().data)
+    except Exception:  # noqa: BLE001 - sin la migración 018 las reservas se muestran igual, sin este dato
         return rows
+    por_reserva = {}
+    for fila in filas:
+        actual = por_reserva.setdefault(str(fila['reserva']), {'id': fila['id'], 'folio': fila['folio'], 'total': 0})
+        actual['total'] += 1
     for row in rows:
-        if isinstance(row, dict) and str(row.get('id')) in datos:
-            row['zonaCuerpo'] = datos[str(row['id'])].get('zona_cuerpo')
-            row['descripcionDiseno'] = datos[str(row['id'])].get('descripcion_diseno')
+        if isinstance(row, dict) and 'cliente' in row:
+            row['consentimiento'] = por_reserva.get(str(row['id']))
     return rows
 
 
-def save_tattoo_details(reservation_id, zona, diseno):
+def save_tattoo_details(reservation_id, zona, diseno, nacimiento):
     try:
-        client(admin=True).table('reservas').update({'zona_cuerpo': zona, 'descripcion_diseno': diseno}) \
-            .eq('id', str(reservation_id)).execute()
+        client(admin=True).table('reservas').update({
+            'zona_cuerpo': zona, 'descripcion_diseno': diseno,
+            'cliente_nacimiento': nacimiento.isoformat() if nacimiento else None,
+        }).eq('id', str(reservation_id)).execute()
     except Exception as exc:
-        raise HTTPException(503, 'La reserva se guardó, pero no la zona del cuerpo ni la descripción del diseño. '
-                                 'Edítala para intentarlo de nuevo.') from exc
+        raise HTTPException(503, 'La reserva se guardó, pero no la fecha de nacimiento, la zona del cuerpo ni la '
+                                 'descripción del diseño. Edítala para intentarlo de nuevo.') from exc
 
 
 def reservation_version(reserva):
@@ -821,7 +912,8 @@ def reservation_version(reserva):
         ([str(x.get('id')), str(x.get('puestoId')), x.get('fecha'), x.get('horaInicio'), x.get('horaFin'), x.get('estado')]
          for x in (reserva.get('sesiones') or []) if isinstance(x, dict)), key=lambda item: item[0])
     contenido = [reserva.get('cliente'), reserva.get('clienteRut'), str(reserva.get('tatuadorId')), reserva.get('precio'),
-                 reserva.get('archivadaEn'), sesiones, reserva.get('zonaCuerpo'), reserva.get('descripcionDiseno')]
+                 reserva.get('archivadaEn'), sesiones, reserva.get('zonaCuerpo'), reserva.get('descripcionDiseno'),
+                 reserva.get('clienteNacimiento')]
     return hashlib.sha256(json.dumps(contenido, ensure_ascii=False, default=str).encode()).hexdigest()[:16]
 
 
@@ -841,7 +933,7 @@ STALE_RESERVATION = 'Esta reserva cambió mientras la editabas (otra persona la 
 
 @app.get('/api/reservas')
 def list_reservations(user=Depends(get_current_user)):
-    rows = with_tattoo_details(reservation_rpc('okami_listar_reservas', {'p_actor': user['id']}))
+    rows = with_consents(with_tattoo_details(reservation_rpc('okami_listar_reservas', {'p_actor': user['id']})))
     if not isinstance(rows, list):
         return rows
     return [{**row, 'version': reservation_version(row)} if isinstance(row, dict) else row for row in rows]
@@ -881,6 +973,9 @@ def rut_error(rut):
         return 'Ingresa el RUT del cliente con su dígito verificador.'
     if not re.fullmatch(r'\d{1,9}[0-9K]', rut) or set(rut[:-1]) == {'0'}:
         return 'Ingresa un RUT válido, sin puntos y con guion. Ej: 12345678-5.'
+    # Los RUT chilenos en uso tienen 7 u 8 dígitos (desde 1.000.000): "1122-K" no es un RUT real.
+    if not re.fullmatch(r'[1-9]\d{6,7}', rut[:-1]):
+        return 'El RUT debe tener 7 u 8 dígitos antes del guion. Ej: 12345678-5.'
     total = sum(int(digit) * (2 + index % 6) for index, digit in enumerate(reversed(rut[:-1])))
     expected = {11: '0', 10: 'K'}.get(11 - total % 11, str(11 - total % 11))
     if rut[-1] != expected:
@@ -893,10 +988,16 @@ def clean_name(value):
     return ' '.join((value or '').split())
 
 
+CLIENT_NAME_MAX = 60
+
+
 def client_name_error(name):
-    """El nombre del cliente es solo texto: letras (con tildes y ñ), espacios, guiones, apóstrofos o puntos."""
+    """El nombre del cliente es solo texto: letras (con tildes y ñ), espacios, guiones, apóstrofos o puntos.
+    Hasta CLIENT_NAME_MAX caracteres (nombre y apellido; se cuenta ya sin espacios repetidos)."""
     if not name:
         return 'Ingresa el nombre del cliente.'
+    if len(name) > CLIENT_NAME_MAX:
+        return f'El nombre del cliente admite hasta {CLIENT_NAME_MAX} caracteres.'
     if any(char.isdigit() for char in name):
         return 'El nombre del cliente solo puede tener letras. Si escribiste el RUT, ingrésalo en el campo RUT.'
     if not re.fullmatch(r"[^\W\d_]+(?:[ '’.\-]+[^\W\d_]+)*\.?", name):
@@ -997,8 +1098,12 @@ def _write_reservation(operation, reservation_id, data, user):
     # Edición con una versión vieja: otra persona la cambió después de abrir el formulario.
     if operation == 'editar' and data is not None and data.version and antes and reservation_version(antes) != data.version:
         raise HTTPException(409, STALE_RESERVATION)
-    zona = diseno = None
+    zona = diseno = nacimiento = None
     if data is not None:
+        nacimiento = data.clienteNacimiento
+        error = birthdate_error(nacimiento, date.today())
+        if error:
+            raise HTTPException(422, error)
         zona, diseno = clean_zona(data.zonaCuerpo), clean_diseno(data.descripcionDiseno)
         error = tattoo_details_error(zona, diseno)
         if error:
@@ -1024,9 +1129,10 @@ def _write_reservation(operation, reservation_id, data, user):
                                    'inicio': f'{s.fecha}T{s.horaInicio}', 'fin': f'{s.fecha}T{s.horaFin}'}
                                   for s in data.sesiones])
     result = {'id': reservation_rpc('okami_guardar_reserva', params)}
-    # Zona y diseño: solo se escriben si cambian (una reserva nueva sin estos datos no toca las columnas).
-    if data is not None and (zona, diseno) != ((antes or {}).get('zonaCuerpo'), (antes or {}).get('descripcionDiseno')):
-        save_tattoo_details(reservation_id, zona, diseno)
+    # Nacimiento, zona y diseño: solo se escriben si cambian.
+    previos = ((antes or {}).get('clienteNacimiento'), (antes or {}).get('zonaCuerpo'), (antes or {}).get('descripcionDiseno'))
+    if data is not None and (nacimiento.isoformat(), zona, diseno) != previos:
+        save_tattoo_details(reservation_id, zona, diseno, nacimiento)
     log_reservation(operation, reservation_id, user, antes)
     return result
 
@@ -1276,6 +1382,11 @@ def user_create(new_user: CreateUser, admin=Depends(require_staff)):
         raise HTTPException(422, "Selecciona la modalidad del tatuador.")
     if modalidad is not None and modalidad not in modalidades:
         raise HTTPException(422, "Selecciona una modalidad válida.")
+    rut = None
+    if rol == "tatuador":
+        rut, error = artist_rut(new_user.rut)
+        if error:
+            raise HTTPException(422, error)
     try:
         auth_result = db.auth.admin.create_user({
             "email": email,
@@ -1292,7 +1403,7 @@ def user_create(new_user: CreateUser, admin=Depends(require_staff)):
         raise HTTPException(400, "No se pudo crear la cuenta. Revisa el correo y la contraseña.") from exc
     user_id = str(auth_result.user.id)
     try:
-        perfil = {"nombre": nombre, "rol": new_user.rol, "modalidad": modalidad, "activo": True}
+        perfil = {"nombre": nombre, "rol": new_user.rol, "modalidad": modalidad, "activo": True, **({"rut": rut} if rut else {})}
         updated = db.table("usuarios").update(perfil).eq("id", user_id).execute().data
         if not updated:
             db.table("usuarios").insert({"id": user_id, **perfil}).execute()
@@ -1301,6 +1412,8 @@ def user_create(new_user: CreateUser, admin=Depends(require_staff)):
             db.auth.admin.delete_user(user_id)
         except Exception:  # noqa: BLE001 - se informa el error original
             pass
+        if is_duplicate(exc):
+            raise HTTPException(409, DUPLICATE_RUT + " No se guardó nada.") from exc
         raise HTTPException(503, "No se pudo crear el perfil del usuario. No se guardó nada; intenta nuevamente.") from exc
     log_event(admin, "tatuador", "registro",
               f"Registró a {nombre} ({email}) como {ROLE_LABELS[rol]}" + (f" con modalidad {modalidades.get(modalidad)}." if modalidad else "."), user_id)
@@ -1323,7 +1436,8 @@ class ConsentRequest(BaseModel):
     fecha: date
     reservaId: UUID | None = None
     tatuadorId: UUID
-    tatuadorRut: str = Field(max_length=16)
+    # Ya no se usa: el RUT del tatuador sale de su perfil (usuarios.rut, migración 022). Se acepta y se ignora.
+    tatuadorRut: str | None = Field(default=None, max_length=16)
     tatuadorNacimiento: date | None = None
     tatuadorTelefono: str | None = Field(default=None, max_length=20)
     clienteNombre: str = Field(max_length=120)
@@ -1354,9 +1468,6 @@ def consent_errors(data, hoy):
     """Primer problema de los datos del consentimiento, o ''."""
     if data.fecha > hoy + timedelta(days=1) or data.fecha < hoy - timedelta(days=366):
         return 'La fecha del consentimiento debe ser la de hoy (o de este último año).'
-    error = labeled_rut_error(data.tatuadorRut, 'del tatuador')
-    if error:
-        return error
     error = client_name_error(clean_name(data.clienteNombre)) or rut_error(normalize_rut(data.clienteRut))
     if error:
         return error
@@ -1384,10 +1495,11 @@ def consent_errors(data, hoy):
     return ''
 
 
+# Lo que muestra la lista: sin RUT ni otros datos personales del cliente (solo se imprimen en el PDF).
 def consent_response(row):
     return {'id': row['id'], 'folio': row['folio'], 'fecha': row['fecha'], 'reservaId': row.get('reserva'),
             'tatuadorId': row['tatuador'], 'tatuador': row['tatuador_nombre'], 'cliente': row['cliente_nombre'],
-            'clienteRut': row['cliente_rut'], 'zonaCuerpo': row['zona_cuerpo'], 'tipoTatuaje': row['tipo_tatuaje'],
+            'zonaCuerpo': row['zona_cuerpo'], 'tipoTatuaje': row['tipo_tatuaje'],
             'menorDeEdad': bool(row.get('representante_nombre')), 'creadoEn': row['creado_en']}
 
 
@@ -1410,7 +1522,7 @@ def list_consents(q: str | None = Query(default=None, max_length=60), user=Depen
 
 @app.get('/api/consentimientos/tatuador/{tatuador_id}')
 def last_artist_data(tatuador_id: UUID, user=Depends(get_current_user)):
-    """RUT, nacimiento y teléfono del tatuador según su último consentimiento (para no escribirlos cada vez)."""
+    """RUT del tatuador (de su perfil, no se edita) y su nacimiento y teléfono según su último consentimiento."""
     if user['role'] == 'tatuador' and str(tatuador_id) != str(user['id']):
         raise HTTPException(403, 'Solo puedes ver tus propios datos.')
     try:
@@ -1420,7 +1532,12 @@ def last_artist_data(tatuador_id: UUID, user=Depends(get_current_user)):
     except Exception as exc:
         raise HTTPException(503, 'No se pudieron cargar los datos del tatuador.') from exc
     row = rows[0] if rows else {}
-    return {'rut': row.get('tatuador_rut'), 'nacimiento': row.get('tatuador_nacimiento'), 'telefono': row.get('tatuador_telefono')}
+    try:
+        perfil = client(admin=True).table('usuarios').select('rut').eq('id', str(tatuador_id)).execute().data
+    except Exception as exc:
+        raise HTTPException(503, 'No se pudo cargar el RUT del tatuador. Comprueba la migración 022 en Supabase.') from exc
+    rut = perfil[0].get('rut') if perfil else None
+    return {'rut': rut, 'nacimiento': row.get('tatuador_nacimiento'), 'telefono': row.get('tatuador_telefono')}
 
 
 @app.post('/api/consentimientos', status_code=201)
@@ -1432,12 +1549,15 @@ def create_consent(data: ConsentRequest, user=Depends(get_current_user)):
         raise HTTPException(422, error)
     db = client(admin=True)
     try:
-        artista = (db.table('usuarios').select('id,nombre,rol').eq('id', str(data.tatuadorId)).execute().data or [None])[0]
+        artista = (db.table('usuarios').select('id,nombre,rol,rut').eq('id', str(data.tatuadorId)).execute().data or [None])[0]
         roles = {row['id']: row['nombre'].strip().lower() for row in db.table('rol').select('id,nombre').execute().data}
     except Exception as exc:
         raise HTTPException(503, 'No se pudo comprobar el tatuador.') from exc
     if not artista or roles.get(artista['rol']) != 'tatuador':
         raise HTTPException(422, 'Elige un tatuador válido.')
+    if not artista.get('rut'):
+        raise HTTPException(422, f"{artista['nombre']} no tiene su RUT registrado. Pide a administración o recepción que lo "
+                                 "agregue en Usuarios (Editar).")
     if data.reservaId:
         reserva = reservation_snapshot(user, data.reservaId)
         if not reserva or 'cliente' not in reserva:
@@ -1446,7 +1566,7 @@ def create_consent(data: ConsentRequest, user=Depends(get_current_user)):
     fila = {
         'fecha': data.fecha.isoformat(), 'reserva': str(data.reservaId) if data.reservaId else None,
         'tatuador': str(data.tatuadorId), 'tatuador_nombre': artista['nombre'],
-        'tatuador_rut': normalize_rut(data.tatuadorRut),
+        'tatuador_rut': artista['rut'],
         'tatuador_nacimiento': data.tatuadorNacimiento.isoformat() if data.tatuadorNacimiento else None,
         'tatuador_telefono': consent_text(data.tatuadorTelefono),
         'cliente_nombre': clean_name(data.clienteNombre), 'cliente_rut': normalize_rut(data.clienteRut),

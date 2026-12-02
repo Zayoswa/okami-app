@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import okamiLogo from "../assets/okami.svg";
 import { modulesForUser } from "../config/navigation";
+import { roleLabel } from "../utils/access";
 
 // Escritorio: menú lateral. Celular (menos de 768 px): barra superior con el módulo actual,
 // un botón a Inicio (donde están todos los módulos) y Salir. El CSS muestra solo uno de los dos.
@@ -23,12 +24,18 @@ export default function Sidebar({ user, onLogout }) {
   const modules = modulesForUser(user);
   const current = modules.find((module) => module.path === pathname);
   const onHome = pathname === "/inicio";
+  const firstName = (user?.name ?? "").trim().split(/\s+/)[0];
+  // Etiqueta de color por rol: quién está conectado se ve de un vistazo (útil al cambiar de usuario).
+  const badge = user?.role && <span className={`role-badge role-badge--${user.role}`}>{roleLabel(user.role)}</span>;
 
   return (
     <>
     <header className="mobile-bar">
       <img src={okamiLogo} alt="Okami" className="mobile-bar-logo" />
-      <p className="mobile-bar-title">{current?.name ?? "Okami"}</p>
+      <div className="mobile-bar-heading">
+        <p className="mobile-bar-title">{current?.name ?? "Okami"}</p>
+        <p className="mobile-bar-user">{firstName && <span className="mobile-bar-name">{firstName}</span>}{badge}</p>
+      </div>
       {!onHome && (
         <button type="button" className="mobile-bar-button" onClick={() => navigate("/inicio")} aria-label="Ir a Inicio">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -45,7 +52,7 @@ export default function Sidebar({ user, onLogout }) {
         <img src={okamiLogo} alt="Okami" className="sidebar-logo" />
         <p className="sidebar-welcome">BIENVENIDO</p>
         <h2>{user?.name || "Usuario"}</h2>
-        <span>{user?.role || ""}</span>
+        {badge}
       </div>
       <nav className="sidebar-menu">
         {modules.map((module) => (

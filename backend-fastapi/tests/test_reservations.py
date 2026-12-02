@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import MagicMock, patch
+from datetime import date, timedelta
 from uuid import UUID
 from fastapi.testclient import TestClient
 from postgrest.exceptions import APIError
@@ -11,7 +12,8 @@ RESERVA = '22222222-2222-2222-2222-222222222222'
 SESION = dict(id='44444444-4444-4444-4444-444444444444', puestoId=7, fecha='2026-11-10',
               horaInicio='10:00', horaFin='12:00', estado='Programada')
 PAYLOAD = dict(id=RESERVA, clienteNombre='Camila Rojas', clienteRut='12.345.678-5',
-               tatuadorId=ACTOR, precio=45000, sesiones=[SESION])
+               clienteNacimiento='1995-04-12', tatuadorId=ACTOR, precio=45000, sesiones=[SESION])
+NACIMIENTO = date(1995, 4, 12)
 
 
 def session(**overrides):
@@ -31,9 +33,10 @@ class ReservationsTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         # Zona y diseño se prueban aparte (TattooDetailsTests): aquí no se consulta la base.
-        patcher = patch('main.with_tattoo_details', side_effect=lambda rows: rows)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (patch('main.save_tattoo_details'), patch('main.with_tattoo_details', side_effect=lambda rows: rows),
+                        patch('main.with_consents', side_effect=lambda rows: rows)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         main.app.dependency_overrides.clear()
@@ -77,6 +80,18 @@ class ReservationsTests(unittest.TestCase):
         body = {key: value for key, value in PAYLOAD.items() if key not in ('id', 'clienteRut')}
         self.assertEqual(self.api.patch(f'/api/reservas/{RESERVA}', json=body).status_code, 422)
         rpc.assert_not_called()
+
+    def test_customer_name_has_a_maximum(self):
+        largo = 'Ana'.ljust(30, 'a') + ' ' + 'Pérez'.ljust(30, 'z')
+        self.assertIn('hasta 60 caracteres', main.client_name_error(largo))
+        self.assertEqual(main.client_name_error(largo[:60]), '')
+
+    def test_rut_needs_7_or_8_digits(self):
+        for rut in ('1122K', '19', '1234567892', '012345670'):
+            with self.subTest(rut=rut):
+                self.assertIn('7 u 8 dígitos', main.rut_error(rut))
+        self.assertEqual(main.rut_error('1000005K'), '')
+        self.assertEqual(main.rut_error('123456785'), '')
 
     @patch('main.reservation_rpc')
     def test_new_customer_rut_accepts_lowercase_k(self, rpc):
@@ -266,9 +281,10 @@ class ReservationVersionTests(unittest.TestCase):
             patcher = patch(f'main.{name}', return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = patch('main.with_tattoo_details', side_effect=lambda rows: rows)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (patch('main.save_tattoo_details'), patch('main.with_tattoo_details', side_effect=lambda rows: rows),
+                        patch('main.with_consents', side_effect=lambda rows: rows)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def test_version_changes_with_any_editable_field(self):
         base = main.reservation_version(self.ACTUAL)
@@ -328,12 +344,27 @@ class TattooDetailsTests(unittest.TestCase):
         response = self.api.post('/api/reservas', json={**PAYLOAD, 'zonaCuerpo': ' Antebrazo  derecho ',
                                                         'descripcionDiseno': 'Rosa en línea fina\ncon sombra '})
         self.assertEqual(response.status_code, 201, response.text)
-        save.assert_called_once_with(UUID(RESERVA), 'Antebrazo derecho', 'Rosa en línea fina\ncon sombra')
+        save.assert_called_once_with(UUID(RESERVA), 'Antebrazo derecho', 'Rosa en línea fina\ncon sombra', NACIMIENTO)
 
     @patch('main.save_tattoo_details')
     @patch('main.reservation_rpc', return_value=RESERVA)
-    def test_create_without_details_does_not_touch_the_columns(self, rpc, save):
+    def test_create_always_saves_the_birthdate(self, rpc, save):
         self.assertEqual(self.api.post('/api/reservas', json=PAYLOAD).status_code, 201)
+        save.assert_called_once_with(UUID(RESERVA), None, None, NACIMIENTO)
+
+    @patch('main.save_tattoo_details')
+    @patch('main.reservation_rpc')
+    def test_birthdate_is_required_and_valid(self, rpc, save):
+        sin_fecha = {k: v for k, v in PAYLOAD.items() if k != 'clienteNacimiento'}
+        response = self.api.post('/api/reservas', json=sin_fecha)
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()['detail'], 'Ingresa la fecha de nacimiento del cliente.')
+        manana = (date.today() + timedelta(days=1)).isoformat()
+        for fecha in (manana, '1899-12-31'):
+            response = self.api.post('/api/reservas', json={**PAYLOAD, 'clienteNacimiento': fecha})
+            self.assertEqual(response.status_code, 422, fecha)
+            self.assertIn('no es válida', response.json()['detail'])
+        rpc.assert_not_called()
         save.assert_not_called()
 
     @patch('main.save_tattoo_details')
@@ -350,25 +381,45 @@ class TattooDetailsTests(unittest.TestCase):
     @patch('main.save_tattoo_details')
     @patch('main.reservation_rpc', return_value=RESERVA)
     def test_edit_clears_details_only_when_they_change(self, rpc, save):
-        antes = {'id': RESERVA, 'cliente': 'Camila Rojas', 'zonaCuerpo': 'Espalda', 'descripcionDiseno': 'Dragón'}
+        antes = {'id': RESERVA, 'cliente': 'Camila Rojas', 'zonaCuerpo': 'Espalda', 'descripcionDiseno': 'Dragón',
+                 'clienteNacimiento': '1995-04-12'}
         body = {k: v for k, v in PAYLOAD.items() if k != 'id'}
         with patch('main.reservation_snapshot', return_value=antes):
             self.api.patch(f'/api/reservas/{RESERVA}', json={**body, 'zonaCuerpo': 'Espalda', 'descripcionDiseno': 'Dragón'})
             save.assert_not_called()
             self.api.patch(f'/api/reservas/{RESERVA}', json=body)
-        save.assert_called_once_with(UUID(RESERVA), None, None)
+        save.assert_called_once_with(UUID(RESERVA), None, None, NACIMIENTO)
 
     def test_details_are_added_only_to_reservations_the_user_can_see(self):
         propia = {'id': RESERVA, 'cliente': 'Camila Rojas', 'sesiones': []}
         ajena = {'id': 'otra', 'sesiones': []}  # de otro tatuador: sin cliente ni precio
         db = MagicMock()
         db.table.return_value.select.return_value.in_.return_value.execute.return_value.data = [
-            {'id': RESERVA, 'zona_cuerpo': 'Muñeca', 'descripcion_diseno': 'Golondrina'}]
+            {'id': RESERVA, 'zona_cuerpo': 'Muñeca', 'descripcion_diseno': 'Golondrina', 'cliente_nacimiento': '1995-04-12'}]
         with patch('main.client', return_value=db):
             rows = main.with_tattoo_details([propia, ajena])
         db.table.return_value.select.return_value.in_.assert_called_once_with('id', [RESERVA])
         self.assertEqual((rows[0]['zonaCuerpo'], rows[0]['descripcionDiseno']), ('Muñeca', 'Golondrina'))
+        self.assertEqual(rows[0]['clienteNacimiento'], '1995-04-12')
         self.assertNotIn('zonaCuerpo', rows[1])
+        self.assertNotIn('clienteNacimiento', rows[1])
+
+    def test_without_migration_021_the_details_are_still_read(self):
+        db = MagicMock()
+        query = db.table.return_value.select
+
+        def select(columnas):
+            result = MagicMock()
+            if 'cliente_nacimiento' in columnas:
+                result.in_.return_value.execute.side_effect = Exception('column does not exist')
+            else:
+                result.in_.return_value.execute.return_value.data = [{'id': RESERVA, 'zona_cuerpo': 'Muñeca', 'descripcion_diseno': None}]
+            return result
+        query.side_effect = select
+        with patch('main.client', return_value=db):
+            rows = main.with_tattoo_details([{'id': RESERVA, 'cliente': 'Camila Rojas'}])
+        self.assertEqual(rows[0]['zonaCuerpo'], 'Muñeca')
+        self.assertIsNone(rows[0]['clienteNacimiento'])
 
     def test_listing_still_works_if_the_columns_are_missing(self):
         db = MagicMock()
@@ -381,6 +432,35 @@ class TattooDetailsTests(unittest.TestCase):
         base = {'id': RESERVA, 'cliente': 'Camila Rojas', 'sesiones': [], 'zonaCuerpo': 'Espalda', 'descripcionDiseno': 'Dragón'}
         self.assertNotEqual(main.reservation_version(base), main.reservation_version({**base, 'zonaCuerpo': 'Pierna'}))
         self.assertNotEqual(main.reservation_version(base), main.reservation_version({**base, 'descripcionDiseno': 'Tigre'}))
+        self.assertNotEqual(main.reservation_version(base), main.reservation_version({**base, 'clienteNacimiento': '1990-01-01'}))
         cambios = actividad.reservation_changes(base, {**base, 'zonaCuerpo': 'Pierna', 'descripcionDiseno': 'Tigre'})
         self.assertIn('Zona del cuerpo: Espalda → Pierna', cambios)
         self.assertIn('Descripción del diseño actualizada', cambios)
+
+
+class ReservationConsentTests(unittest.TestCase):
+    """Cada reserva visible dice si tiene consentimiento (solo id y folio); las ajenas no traen el dato."""
+
+    def db(self, filas):
+        db = MagicMock()
+        consulta = db.table.return_value.select.return_value.in_.return_value.order.return_value
+        consulta.execute.return_value.data = filas
+        return db
+
+    def test_latest_consent_and_total_per_reservation(self):
+        propia = {'id': RESERVA, 'cliente': 'Camila Rojas'}
+        sin = {'id': 'sin', 'cliente': 'Ana Pérez'}
+        ajena = {'id': 'otra'}
+        filas = [{'id': 'c2', 'folio': 12, 'reserva': RESERVA}, {'id': 'c1', 'folio': 5, 'reserva': RESERVA}]
+        with patch('main.client', return_value=self.db(filas)):
+            rows = main.with_consents([propia, sin, ajena])
+        self.assertEqual(rows[0]['consentimiento'], {'id': 'c2', 'folio': 12, 'total': 2})
+        self.assertIsNone(rows[1]['consentimiento'])
+        self.assertNotIn('consentimiento', rows[2])
+
+    def test_missing_table_keeps_the_listing(self):
+        db = MagicMock()
+        db.table.return_value.select.return_value.in_.return_value.order.return_value.execute.side_effect = Exception('42P01')
+        with patch('main.client', return_value=db):
+            rows = main.with_consents([{'id': RESERVA, 'cliente': 'Camila Rojas'}])
+        self.assertNotIn('consentimiento', rows[0])

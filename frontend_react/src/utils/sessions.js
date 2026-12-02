@@ -1,7 +1,7 @@
 // Una reserva (el tatuaje) tiene una o más sesiones; cada sesión ocupa un puesto en un horario.
 // Cada puesto tiene capacidad 1 y un tatuador no puede estar en dos sesiones a la vez.
 
-// Lista plana de sesiones con los datos de su reserva, para el calendario y las validaciones.
+// Lista plana de sesiones con los datos de su reserva, para la semana de Reservas y las validaciones.
 export function flattenSessions(reservas) {
   return reservas.flatMap((reserva) => (reserva.sesiones ?? []).map((sesion, index, all) => ({
     ...sesion,

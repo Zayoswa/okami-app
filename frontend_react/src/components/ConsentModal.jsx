@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import useModalDialog from "../hooks/useModalDialog";
 import Notice from "./Notice";
+import ConfirmModal from "./ConfirmModal";
 import { authRequest } from "../services/authService";
 import { todayInSantiago } from "../utils/calendar";
 import { formatDate } from "../utils/format";
@@ -23,24 +24,29 @@ export default function ConsentModal({ user, tatuadores, reservas, initialReserv
   });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  // RUT del tatuador: sale de su perfil (lo registra administración o recepción en Usuarios) y no se edita aquí.
+  const [artistRut, setArtistRut] = useState({ id: "", rut: "", failed: false });
   const minor = isMinor(form);
   const age = ageOn(form.clienteNacimiento, form.fecha);
 
-  // Datos del tatuador (RUT, nacimiento, teléfono) desde su último consentimiento, para no escribirlos cada vez.
+  // RUT del tatuador (de su perfil) y su nacimiento y teléfono (de su último consentimiento, para no escribirlos cada vez).
   useEffect(() => {
     if (!form.tatuadorId) return undefined;
     let active = true;
     authRequest(`/api/consentimientos/tatuador/${encodeURIComponent(form.tatuadorId)}`)
       .then((data) => {
         if (!active) return;
+        const rut = formatRut(data.rut ?? "");
+        setArtistRut({ id: form.tatuadorId, rut, failed: false });
         setForm((current) => current.tatuadorId !== form.tatuadorId ? current : {
           ...current,
-          tatuadorRut: current.tatuadorRut || formatRut(data.rut ?? ""),
+          tatuadorRut: rut,
           tatuadorNacimiento: current.tatuadorNacimiento || (data.nacimiento ?? ""),
           tatuadorTelefono: current.tatuadorTelefono || (data.telefono ?? ""),
         });
       })
-      .catch(() => { /* sin datos previos: se escriben a mano */ });
+      .catch(() => { if (active) setArtistRut({ id: form.tatuadorId, rut: "", failed: true }); });
     return () => { active = false; };
   }, [form.tatuadorId]);
 
@@ -59,7 +65,9 @@ export default function ConsentModal({ user, tatuadores, reservas, initialReserv
     setError("");
   }
 
-  async function handleSubmit(event) {
+  // Guardar: primero se revisa el formulario y luego se avisa que la firma es obligatoria antes de tatuar;
+  // el documento se crea solo si se confirma ("Crear documento"). "Volver atrás" deja el formulario como estaba.
+  function handleSubmit(event) {
     event.preventDefault();
     if (saving) return;
     const problem = consentError(form, today);
@@ -67,6 +75,11 @@ export default function ConsentModal({ user, tatuadores, reservas, initialReserv
       setError(problem);
       return;
     }
+    setConfirming(true);
+  }
+
+  async function save() {
+    setConfirming(false);
     setSaving(true);
     try {
       const saved = await authRequest("/api/consentimientos", { method: "POST", body: JSON.stringify(consentPayload(form)) });
@@ -77,6 +90,15 @@ export default function ConsentModal({ user, tatuadores, reservas, initialReserv
     }
   }
 
+  const rutState = !form.tatuadorId ? "none" : artistRut.id !== form.tatuadorId ? "loading"
+    : artistRut.failed ? "failed" : artistRut.rut ? "ok" : "missing";
+  const rutHint = {
+    none: "Se completa al elegir el tatuador.",
+    loading: "Buscando el RUT registrado…",
+    ok: "Registrado en su perfil: no se cambia aquí.",
+    missing: "Sin RUT registrado. Administración o recepción debe agregarlo en Usuarios › Editar.",
+    failed: "No se pudo cargar el RUT del tatuador. Cierra el formulario y vuelve a intentarlo.",
+  }[rutState];
   const field = (name) => ({ value: form[name], onChange: (event) => update(name, event.target.value) });
   const rutField = (name) => ({
     value: form[name], onChange: (event) => update(name, typedRut(event.target.value)),
@@ -85,7 +107,33 @@ export default function ConsentModal({ user, tatuadores, reservas, initialReserv
 
   return (
     <dialog ref={dialogRef} className="reservation-modal reservation-editor consent-modal" aria-labelledby="consent-title"
-      onCancel={(event) => { if (saving) event.preventDefault(); else onClose(); }} aria-busy={saving}>
+      onCancel={(event) => { if (saving || confirming) event.preventDefault(); else onClose(); }} aria-busy={saving}>
+      {confirming && (
+        <ConfirmModal
+          className="signature-warning"
+          title={<>
+            {/* Triángulo rojo relleno con el signo de exclamación en blanco: más visible que el carácter ⚠ */}
+            <svg className="signature-warning-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M10.3 2.9a2 2 0 0 1 3.4 0l9.1 15.6A2 2 0 0 1 21.1 21.5H2.9a2 2 0 0 1-1.7-3l9.1-15.6Z" fill="currentColor" />
+              <rect x="10.75" y="8" width="2.5" height="7" rx="1.25" fill="#fff" />
+              <circle cx="12" cy="17.9" r="1.45" fill="#fff" />
+            </svg>
+            Firma obligatoria antes del tatuaje
+          </>}
+          question="¿Crear el documento ahora?"
+          confirmLabel="Crear documento"
+          cancelLabel="Volver atrás"
+          onResult={(ok) => (ok ? save() : setConfirming(false))}
+        >
+          <ol className="signature-warning-steps">
+            <li><strong>Al crear el documento</strong> se exige la <strong className="signature-warning-key">firma inmediata</strong> del consentimiento informado.</li>
+            <li>El cliente debe firmar <strong className="signature-warning-key">antes de comenzar</strong> el procedimiento del tatuaje.</li>
+          </ol>
+          <p className="signature-warning-alert" role="note">
+            <strong>Evadir la firma trae sanciones</strong> para el <strong>tatuador</strong> por parte del estudio.
+          </p>
+        </ConfirmModal>
+      )}
       <form className="reservation-form" onSubmit={handleSubmit} noValidate>
         <div className="editor-header">
           <div>
@@ -127,7 +175,12 @@ export default function ConsentModal({ user, tatuadores, reservas, initialReserv
                   </select>
                 </label>
               )}
-              <label>RUT del tatuador<input required {...rutField("tatuadorRut")} /></label>
+              <label>RUT del tatuador
+                <input value={form.tatuadorRut} readOnly tabIndex={-1} placeholder={rutState === "loading" ? "Cargando…" : "—"}
+                  aria-describedby="consent-artist-rut" aria-invalid={rutState === "missing" || rutState === "failed"}
+                  className={rutState === "missing" || rutState === "failed" ? "input-invalid" : ""} />
+                <small id="consent-artist-rut" className={`editor-hint${rutState === "missing" || rutState === "failed" ? " hint-error" : ""}`}>{rutHint}</small>
+              </label>
             </div>
             <div className="reservation-form-row">
               <label>Fecha de nacimiento (opcional)<input type="date" max={today} {...field("tatuadorNacimiento")} /></label>

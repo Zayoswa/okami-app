@@ -2,7 +2,7 @@ import { formatRut, normalizeRut, rutValidationError } from "./rut.js";
 import { clientNameError } from "./clientName.js";
 
 // Límites: los mismos que valida el servidor (y los que caben en la plantilla PDF).
-export const CONSENT_LIMITS = { descripcion: 160, zonaCuerpo: 80, condiciones: 160, direccion: 120, telefono: 20, nombre: 120 };
+export const CONSENT_LIMITS = { descripcion: 160, zonaCuerpo: 80, condiciones: 160, direccion: 120, telefono: 20, nombre: 60 };
 export const TATTOO_TYPES = ["Nuevo", "Cover", "Retoque"];
 const PHONE = /^[0-9+() -]{6,20}$/;
 
@@ -29,7 +29,8 @@ export function emptyConsent(today, tatuadorId = "") {
   };
 }
 
-// Datos que se copian de una reserva: cliente, tatuador, zona y diseño (recortado al largo de la plantilla).
+// Datos que se copian de una reserva: cliente (con su fecha de nacimiento), tatuador, zona y diseño
+// (recortado al largo de la plantilla).
 export function fromReservation(form, reserva) {
   if (!reserva) return { ...form, reservaId: "" };
   return {
@@ -38,6 +39,7 @@ export function fromReservation(form, reserva) {
     tatuadorId: String(reserva.tatuadorId ?? form.tatuadorId),
     clienteNombre: reserva.cliente ?? form.clienteNombre,
     clienteRut: formatRut(reserva.clienteRut ?? form.clienteRut),
+    clienteNacimiento: reserva.clienteNacimiento || form.clienteNacimiento,
     zonaCuerpo: (reserva.zonaCuerpo ?? form.zonaCuerpo ?? "").slice(0, CONSENT_LIMITS.zonaCuerpo),
     descripcion: (reserva.descripcionDiseno ?? form.descripcion ?? "").replace(/\s+/g, " ").trim().slice(0, CONSENT_LIMITS.descripcion),
   };
@@ -52,6 +54,8 @@ function rutError(value, who) {
 export function consentError(form, today) {
   if (!form.fecha || form.fecha > today) return "Indica la fecha del consentimiento (hoy o un día anterior).";
   if (!form.tatuadorId) return "Elige el tatuador.";
+  // El RUT del tatuador viene de su perfil (no se escribe aquí).
+  if (!form.tatuadorRut) return "El tatuador no tiene su RUT registrado. Pide a administración o recepción que lo agregue en Usuarios.";
   const artistRut = rutError(form.tatuadorRut, "del tatuador");
   if (artistRut) return artistRut;
   const name = clientNameError(form.clienteNombre);

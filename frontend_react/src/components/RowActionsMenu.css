@@ -1,0 +1,68 @@
+/* Menú "⋯" de acciones de una fila */
+.row-actions {
+  position: relative;
+  display: inline-block;
+}
+
+.row-actions-trigger {
+  width: 34px;
+  height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.row-actions-trigger:hover,
+.row-actions-trigger[aria-expanded="true"] {
+  border-color: var(--color-dark);
+}
+
+.row-actions-trigger:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+.row-actions-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 150px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card-hover);
+  list-style: none;
+}
+
+.row-actions-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-actions-menu button:hover,
+.row-actions-menu button:focus-visible {
+  background: var(--color-surface-muted);
+  outline: none;
+}
+
+.row-actions-menu button.is-danger {
+  color: var(--color-danger);
+}

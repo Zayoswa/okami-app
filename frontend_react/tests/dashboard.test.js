@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  artistRanking, averageTicket, hoursByPuesto, percentChange, revenueByWeek, sessionShare, sessionsToClose,
+  artistLeaderboard, artistRanking, averageTicket, hoursByPuesto, percentChange, revenueByWeek, sessionShare, sessionsToClose,
   statusCounts, upcomingSessions, weekStart, weekSummary,
 } from "../src/utils/dashboard.js";
 import { flattenSessions } from "../src/utils/sessions.js";
@@ -25,6 +25,17 @@ test("de una reserva borrada solo cuentan sus sesiones completadas", () => {
   assert.equal(semana.programadas, 1);
   const [ana] = artistRanking([...rows, borrada], "2026-10-26", "2026-11-08", { desde: "2026-11-02", hasta: "2026-11-08" });
   assert.equal(ana.ganancias, 380000);
+});
+
+test("el leaderboard suma completadas y agendadas del período, sin las canceladas", () => {
+  const beto = { ...reserva("z", 90000, [sesion("z1", "2026-11-10", "Programada")]), tatuador: "Beto", tatuadorId: "t2" };
+  const [primero, segundo] = artistLeaderboard([...rows, beto], "2026-11-01", "2026-11-30");
+  assert.equal(primero.nombre, "Ana");
+  assert.equal(primero.monto, 400000, "3 sesiones de $100.000 de la reserva a y 1 de la b; la cancelada no cuenta");
+  assert.equal(primero.sesiones, 4);
+  assert.equal(primero.completadas, 2);
+  assert.equal(segundo.nombre, "Beto");
+  assert.equal(artistLeaderboard([...rows, beto], "2026-11-01", "2026-11-30", 1).length, 1);
 });
 
 test("la semana empieza el lunes", () => {

@@ -254,13 +254,13 @@ export default function Arriendos() {
                         <span className="arriendo-name">{fila.tatuador}</span>
                         <span className="arriendo-sub">{fila.modalidad ?? "Sin modalidad"}{fila.activo ? "" : " · desactivado"}</span>
                       </th>
-                      <td className="arriendo-detail">{rentDetail(fila)}</td>
-                      <td className="num arriendo-strong">{formatPrice(fila.cargo)}</td>
-                      <td className="num">{formatPrice(fila.pagado)}</td>
-                      <td className={`num${fila.saldo > 0 ? " arriendo-due" : ""}`}>
+                      <td className="arriendo-detail" data-label="Cálculo">{rentDetail(fila)}</td>
+                      <td className="num arriendo-strong" data-label="Arriendo">{formatPrice(fila.cargo)}</td>
+                      <td className="num" data-label="Pagado">{formatPrice(fila.pagado)}</td>
+                      <td className={`num${fila.saldo > 0 ? " arriendo-due" : ""}`} data-label="Saldo">
                         {fila.saldo < 0 ? `A favor ${formatPrice(-fila.saldo)}` : formatPrice(fila.saldo)}
                       </td>
-                      <td><span className={`arriendo-status arriendo-status--${status.tone}`}>{status.label}</span></td>
+                      <td className="arriendo-status-cell"><span className={`arriendo-status arriendo-status--${status.tone}`}>{status.label}</span></td>
                       <td className="arriendo-actions">
                         {fila.pagos.length > 0 && (
                           <button type="button" className="reservation-button reservation-button-secondary" onClick={() => toggle(fila.tatuadorId)}

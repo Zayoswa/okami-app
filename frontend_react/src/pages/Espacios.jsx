@@ -4,9 +4,11 @@ import { reservationsRepository } from "../services/reservationsRepository";
 import LoadingScreen from "../components/LoadingScreen";
 import { flattenSessions, isArchived } from "../utils/sessions";
 import { todayInSantiago, timeInSantiago } from "../utils/calendar";
-import { PUESTO_TIPOS, maxTitulares, puestoNumber, puestoOccupancy, upcomingSessions } from "../utils/puestos";
+import { PUESTO_TIPOS, maxTitulares, puestoBlockReason, puestoDay, puestoOccupancy, titularPuesto, upcomingSessions } from "../utils/puestos";
 import { formatShortWeekdayDate } from "../utils/format";
 import PuestoTipoBadge from "../components/PuestoTipoBadge";
+import PuestoEditModal from "../components/PuestoEditModal";
+import ReservationModal from "../components/ReservationModal";
 import useConfirm from "../hooks/useConfirm";
 import useAutoRefresh from "../hooks/useAutoRefresh";
 import "./Espacios.css";
@@ -24,8 +26,9 @@ function sessionItems(sesiones, withArtist) {
 
 const sessionCount = (total) => `${total} ${total === 1 ? "sesión agendada" : "sesiones agendadas"}`;
 
-// Solo admin: estado de cada espacio y quién lo está usando en este momento,
-// para no pasar a Mantenimiento un espacio con una sesión en curso sin saberlo.
+// Admin y recepción: estado de cada espacio y quién lo está usando en este momento.
+// La tarjeta muestra el estado; tipo, estado y titulares se cambian en la ventana "Editar"
+// (con avisos para no pasar a Mantenimiento un espacio con una sesión en curso sin saberlo).
 export default function Espacios({ user }) {
   const [puestos, setPuestos] = useState([]);
   const [estados, setEstados] = useState([]);
@@ -37,15 +40,22 @@ export default function Espacios({ user }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [now, setNow] = useState(() => new Date());
+  const [editingId, setEditingId] = useState(null);
+  // Tatuador: Espacios de solo lectura; "Agendar aquí" abre Crear reserva con ese puesto elegido.
+  const readOnly = user?.role === "tatuador";
+  const [catalogos, setCatalogos] = useState({ tatuadores: [] });
+  const [bookingId, setBookingId] = useState(null);
   const [confirm, confirmModal] = useConfirm();
 
   async function load() {
     const [rows, states, catalogs] = await Promise.all([
-      authRequest("/api/puestos"), authRequest("/api/puestos/estados"), reservationsRepository.catalogs(),
+      // La lista de estados solo sirve para editar (y la API la reserva a admin y recepción).
+      authRequest("/api/puestos"), readOnly ? Promise.resolve([]) : authRequest("/api/puestos/estados"), reservationsRepository.catalogs(),
     ]);
     setPuestos(rows);
     setEstados(states);
     setTatuadores(catalogs.tatuadores ?? []);
+    setCatalogos(catalogs);
     // Si fallan las reservas, los espacios se siguen mostrando; solo falta la ocupación.
     try {
       // Las reservas del historial (borradas) no ocupan puestos.
@@ -193,17 +203,29 @@ export default function Espacios({ user }) {
       `${puesto.nombre} quedó en estado ${estado}.`);
   }
 
+  // Puesto que se está editando: se busca en `items` para mostrar siempre los datos recién recargados.
+  const editingItem = editingId ? items.find(({ puesto }) => String(puesto.id) === String(editingId)) ?? null : null;
+  const propio = readOnly ? titularPuesto(puestos, user.id) : null;
+  const modalidad = catalogos.tatuadores?.find((item) => String(item.id) === String(user?.id))?.modalidad ?? "";
+  const ordenados = propio ? [...items].sort((a, b) => (b.puesto.id === propio.id) - (a.puesto.id === propio.id)) : items;
+
+  async function saveBooking(reserva) {
+    await reservationsRepository.save(user, reserva);
+    const nombre = puestos.find((puesto) => String(puesto.id) === String(bookingId))?.nombre ?? "el puesto";
+    setMessage(`Reserva creada en ${nombre}.`);
+    try { await load(); } catch { /* se ve en la próxima recarga */ }
+  }
+
   return (
     <section className="espacios-page">
       <h1>Espacios</h1>
       <p className="dashboard-description">
-        Cambia el estado de cada espacio. Uno que no está Habilitado no acepta sesiones nuevas; las sesiones ya agendadas se conservan y se pueden completar o cancelar.
+        {readOnly
+          ? "Qué puestos están libres ahora y cómo viene su día. En los que puedes usar, «Agendar aquí» abre una reserva con ese puesto."
+          : "Estado de cada puesto: si acepta sesiones, si está ocupado ahora y quién es su titular. Con «Editar» se cambia el tipo, el estado y los titulares."}
       </p>
-      <p className="espacios-tipos">
-        {PUESTO_TIPOS.map((tipo) => <span key={tipo.id}><strong>{tipo.id}</strong>: {tipo.descripcion}</span>)}
-      </p>
-      {error && <Notice tone="danger">{error}</Notice>}
-      {message && <Notice tone="ok">{message}</Notice>}
+      {error && !editingItem && <Notice tone="danger">{error}</Notice>}
+      {message && !editingItem && <Notice tone="ok">{message}</Notice>}
 
       {loading ? <LoadingScreen message="Cargando espacios…" /> : <>
         <ul className="espacios-summary" aria-label="Resumen de espacios">
@@ -215,80 +237,103 @@ export default function Espacios({ user }) {
         {occupancyError && <Notice tone="warning">{occupancyError}</Notice>}
 
         <ul className="espacios-grid">
-          {items.map((item) => {
+          {ordenados.map((item) => {
             const { puesto, actual, proxima } = item;
             const titulares = puesto.titulares ?? [];
-            const cupo = maxTitulares(puesto.tipo) - titulares.length;
+            const max = maxTitulares(puesto.tipo);
+            const dia = puestoDay(sesiones, puesto.id, fecha, hora);
+            // Franja de color: rojo si no acepta sesiones, amarillo si está ocupado ahora, verde si está libre.
+            const estado = !puesto.disponible ? "off" : actual ? "busy" : "free";
             return (
-              <li key={puesto.id} className={`espacio-card puesto-numero-fondo puesto-numero-fondo--arriba${puesto.disponible ? "" : " espacio-card-off"}`} data-numero={puestoNumber(puesto.nombre)}>
-                <div className="espacio-card-header">
+              <li key={puesto.id} className={`espacio-card espacio-card--${estado}${propio && propio.id === puesto.id ? " espacio-card--mine" : ""}`}>
+                <div className="espacio-card-band">
                   <h2>{puesto.nombre}</h2>
-                  <PuestoTipoBadge tipo={puesto.tipo} />
+                  <span>{estado === "off" ? puesto.estado : estado === "busy" ? "Ocupado" : "Libre"}</span>
                 </div>
-                <p className="espacio-card-availability">{puesto.disponible ? "Disponible para agendar" : "No acepta sesiones nuevas"}</p>
 
-                {actual ? (
-                  <p className="espacio-occupancy espacio-occupancy-busy">
-                    <strong>Ocupado ahora</strong>
-                    <span>{actual.tatuador} · hasta las {actual.horaFin}</span>
+                <div className="espacio-card-body">
+                  {propio && propio.id === puesto.id && <span className="espacio-card-mine" title="Eres titular de este puesto">Tu puesto</span>}
+                  <p className="espacio-now">
+                    {estado === "off" ? "No acepta sesiones nuevas"
+                      : actual ? <><strong>{actual.tatuador}</strong> · hasta las {actual.horaFin}</>
+                        : proxima ? <>Próxima <strong>{proxima.horaInicio}</strong> · {proxima.tatuador}</>
+                          : "Sin más sesiones hoy"}
                   </p>
-                ) : (
-                  <p className="espacio-occupancy">
-                    <strong>Libre ahora</strong>
-                    <span>{proxima ? `Próxima: ${proxima.horaInicio} · ${proxima.tatuador}` : "Sin más sesiones hoy"}</span>
-                  </p>
-                )}
 
-                <div className="espacio-titulares">
-                  <p className="espacio-titulares-label">Titulares</p>
-                  {maxTitulares(puesto.tipo) === 0 ? (
-                    <p className="espacio-titulares-empty">
-                      {puesto.tipo === "Guest" ? "Sin titulares: solo lo agendan tatuadores Guest." : "Sin titulares: lo usa quien lo agende."}
-                    </p>
-                  ) : (
-                    <>
-                      {titulares.length ? (
-                        <ul className="espacio-chips">
-                          {titulares.map((titular) => (
-                            <li key={titular.id} className="espacio-chip">
-                              {titular.nombre}
-                              <button type="button" disabled={Boolean(savingId)} onClick={() => removeTitular(puesto, titular)}
-                                aria-label={`Quitar a ${titular.nombre} de ${puesto.nombre}`}>×</button>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : <p className="espacio-titulares-empty">Sin titular asignado.</p>}
-                      {cupo > 0 && (() => {
-                        // Solo tatuadores sin puesto cuya modalidad coincide con el tipo (Full o Compartido).
-                        const candidatos = libres.filter((tatuador) => (tatuador.modalidad ?? "").toLowerCase() === puesto.tipo.toLowerCase());
-                        return (
-                          <select value="" disabled={Boolean(savingId) || !candidatos.length} onChange={(event) => addTitular(puesto, event.target.value)}
-                            aria-label={`Agregar titular a ${puesto.nombre}`}>
-                            <option value="">{candidatos.length ? "+ Agregar titular" : `No hay tatuadores ${puesto.tipo} sin puesto`}</option>
-                            {candidatos.map((tatuador) => <option key={tatuador.id} value={tatuador.id}>{tatuador.nombre}</option>)}
-                          </select>
+                  <div className="espacio-day" role="img"
+                    aria-label={dia.sesiones ? `Hoy: ${dia.bloques.map((bloque) => bloque.label).join("; ")}` : "Hoy no tiene sesiones"}>
+                    {dia.bloques.map((bloque) => (
+                      <span key={bloque.id} className={`espacio-day-block espacio-day-block--${bloque.tono}`}
+                        style={{ left: `${bloque.left}%`, width: `${bloque.width}%` }} title={bloque.label} />
+                    ))}
+                    {dia.ahora !== null && <span className="espacio-day-now" style={{ left: `${dia.ahora}%` }} />}
+                  </div>
+                  <p className="espacio-day-scale"><span>{dia.desde}</span><span>{dia.sesiones === 1 ? "1 sesión hoy" : `${dia.sesiones} sesiones hoy`}</span><span>{dia.hasta}</span></p>
+
+                  <p className="espacio-holder">
+                    <PuestoTipoBadge tipo={puesto.tipo} />
+                    <span>
+                      {max === 0 ? (puesto.tipo === "Guest" ? "Solo tatuadores Guest" : "Sin titular")
+                        : titulares.length ? titulares.map((titular) => titular.nombre).join(", ") : "Titular sin asignar"}
+                    </span>
+                  </p>
+
+                  <div className="espacio-card-footer">
+                    {readOnly ? (() => {
+                      // Solo se agenda donde el tatuador puede: habilitado, y si tiene titulares o es Guest, que le corresponda.
+                      const motivo = puestoBlockReason(puesto, user.id, modalidad);
+                      return motivo
+                        ? <span className="espacio-card-reason">{motivo === "Solo titulares" ? "Solo su titular" : motivo === "Solo Guest" ? "Solo tatuadores Guest" : `En ${motivo.toLowerCase()}`}</span>
+                        : (
+                          <button type="button" className="reservation-button" onClick={() => { setMessage(""); setBookingId(puesto.id); }}
+                            aria-label={`Agendar en ${puesto.nombre}`}>
+                            Agendar aquí
+                          </button>
                         );
-                      })()}
-                    </>
-                  )}
+                    })() : (
+                      <button type="button" className="reservation-button reservation-button-secondary" disabled={Boolean(savingId)}
+                        onClick={() => { setError(""); setMessage(""); setEditingId(puesto.id); }}
+                        aria-label={`Editar ${puesto.nombre}`}>
+                        Editar
+                      </button>
+                    )}
+                  </div>
                 </div>
-
-                <label className="espacio-card-state espacio-card-type">Tipo
-                  <select value={puesto.tipo} disabled={Boolean(savingId)} onChange={(event) => changeType(puesto, event.target.value)} aria-label={`Tipo de ${puesto.nombre}`}>
-                    {PUESTO_TIPOS.map((tipo) => <option key={tipo.id} value={tipo.id}>{tipo.id}</option>)}
-                  </select>
-                </label>
-
-                <label className="espacio-card-state">Estado
-                  <select value={puesto.estadoId ?? ""} disabled={Boolean(savingId)} onChange={(event) => changeState(item, event.target.value)} aria-label={`Estado de ${puesto.nombre}`}>
-                    {estados.map((estado) => <option key={estado.id} value={estado.id}>{estado.estado}</option>)}
-                  </select>
-                </label>
               </li>
             );
           })}
         </ul>
+
+        {/* Leyenda: colores de la franja y del día, y tipos de puesto */}
+        <div className="espacios-legends">
+          <ul className="espacios-legend" aria-label="Colores de la franja y del día">
+            <li><span className="espacios-legend-swatch espacios-legend-swatch--free" />Libre</li>
+            <li><span className="espacios-legend-swatch espacios-legend-swatch--busy" />Ocupado ahora</li>
+            <li><span className="espacios-legend-swatch espacios-legend-swatch--off" />No disponible</li>
+            <li className="espacios-legend-sep" aria-hidden="true" />
+            <li><span className="espacios-legend-dot espacio-day-block--completada" />Completada</li>
+            <li><span className="espacios-legend-dot espacio-day-block--programada" />Programada</li>
+            <li><span className="espacios-legend-dot espacio-day-block--pendiente" />Sin cerrar</li>
+            <li><span className="espacios-legend-now" />Ahora</li>
+          </ul>
+          <ul className="espacios-tipos" aria-label="Tipos de puesto">
+            {PUESTO_TIPOS.map((tipo) => (
+              <li key={tipo.id} title={tipo.descripcion}><PuestoTipoBadge tipo={tipo.id} /><span>{tipo.descripcion}</span></li>
+            ))}
+          </ul>
+        </div>
       </>}
+
+      {editingItem && (
+        <PuestoEditModal item={editingItem} estados={estados} libres={libres} saving={Boolean(savingId)}
+          error={error} message={message}
+          onChangeType={changeType} onChangeState={changeState} onAddTitular={addTitular} onRemoveTitular={removeTitular}
+          onClose={() => { setEditingId(null); setError(""); }} />
+      )}
+      {bookingId && (
+        <ReservationModal puestos={puestos} catalogos={catalogos} user={user} reserva={null} sesiones={sesiones}
+          initialDate={fecha} initialPuesto={bookingId} onSave={saveBooking} onClose={() => setBookingId(null)} />
+      )}
       {confirmModal}
     </section>
   );

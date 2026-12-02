@@ -150,28 +150,28 @@ export default function Actividad() {
       </p>
 
       <div className="actividad-filters" role="search" aria-label="Filtros de actividad">
-        <label className="actividad-filter-search">Buscar
+        <label className="actividad-filter-search"><span className="actividad-filter-title">Buscar</span>
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cliente, tatuador, puesto…" maxLength={80} />
         </label>
-        <label>Tipo
+        <label><span className="actividad-filter-title">Tipo</span>
           <select value={filters.categoria} onChange={(event) => updateFilter("categoria", event.target.value)}>
-            <option value="">Todo</option>
+            <option value="">Todos los tipos</option>
             {CATEGORIAS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
-        <label>Persona
+        <label><span className="actividad-filter-title">Persona</span>
           <select value={filters.actor} onChange={(event) => updateFilter("actor", event.target.value)}>
-            <option value="">Todas</option>
+            <option value="">Todas las personas</option>
             {usuarios.map((item) => <option key={item.id} value={item.id}>{item.nombre}{item.role === "admin" ? " (admin)" : item.role === "recepcion" ? " (recepción)" : ""}</option>)}
           </select>
         </label>
-        <label>Desde
+        <label><span>Desde</span>
           <input type="date" value={filters.desde} max={filters.hasta || today} onChange={(event) => updateFilter("desde", event.target.value)} />
         </label>
-        <label>Hasta
+        <label><span>Hasta</span>
           <input type="date" value={filters.hasta} min={filters.desde || undefined} max={today} onChange={(event) => updateFilter("hasta", event.target.value)} />
         </label>
-        <button type="button" className="reservation-button reservation-button-secondary" onClick={clearFilters} disabled={!hasFilters && !search}>Limpiar filtros</button>
+        <button type="button" className="reservation-button reservation-button-secondary actividad-clear" onClick={clearFilters} disabled={!hasFilters && !search}>Limpiar filtros</button>
       </div>
 
       {error && <Notice tone="danger">{error}</Notice>}

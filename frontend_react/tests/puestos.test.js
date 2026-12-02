@@ -101,3 +101,20 @@ test("el estado del puesto se lee bien dentro de una frase", async () => {
   assert.equal(puestoStateText("Mantenimiento"), "en mantenimiento");
   assert.equal(puestoStateText(""), "sin estado");
 });
+
+test("el día de un puesto en miniatura: bloques, tonos y la hora actual", async () => {
+  const { puestoDay } = await import("../src/utils/puestos.js");
+  const s = (id, horaInicio, horaFin, estado = "Programada", puestoId = "2", fecha = "2026-12-03") => ({ id, puestoId, fecha, horaInicio, horaFin, estado, tatuador: "Ana" });
+  const dia = puestoDay([
+    s("a", "10:00", "13:00", "Completada"), s("b", "15:00", "17:00"), s("c", "18:00", "19:00"),
+    s("d", "11:00", "12:00", "Cancelada"), s("e", "12:00", "14:00", "Programada", "3"), s("f", "13:00", "14:00"),
+  ], "2", "2026-12-03", "16:00");
+  assert.equal(dia.sesiones, 4); // sin la cancelada ni la de otro puesto
+  assert.deepEqual(dia.bloques.map((b) => b.tono), ["completada", "pendiente", "encurso", "programada"]);
+  assert.equal(dia.bloques[0].left, 0);
+  assert.equal(dia.ahora, 50); // 16:00 en una franja de 10:00 a 22:00
+  assert.equal(dia.desde, "10:00");
+  const temprano = puestoDay([s("g", "08:00", "09:00")], "2", "2026-12-03", "07:00");
+  assert.equal(temprano.desde, "08:00");
+  assert.equal(temprano.ahora, null);
+});

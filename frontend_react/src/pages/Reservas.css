@@ -1,405 +1,574 @@
-/* Sin margen ni fondo propios: los pone el área de contenido de la app (con el patrón del logo) */
+/* =========================
+   RESERVAS / MIS RESERVAS
+   Pestañas por estado (con conteo), filtros en una barra, una línea con el estado de los puestos
+   y una tabla con una fila por reserva. En celular cada fila se apila como una tarjeta.
+   Sin margen ni fondo propios: los pone el área de contenido de la app (con el patrón del logo).
+========================= */
+
 .reservas-page {
   width: 100%;
   color: var(--color-text);
 }
 
-/* =========================
-HEADER
-========================= */
-
 .reservas-header {
-  margin-bottom: 28px;
-
+  margin-bottom: 18px;
 }
 
-
+/* El estilo del título es el común de todos los módulos (Dashboard.css: .dashboard-content h1). */
 .reservas-header h1 {
   margin: 0;
-
-  font-size: 30px;
-  font-weight: 700;
-  color: var(--color-gold-text);
 }
 
 .reservas-description {
   margin: 8px 0 0;
-
   font-size: 13px;
-
-  color: var(--color-muted);
-
-}
-
-/* =========================
-CONTENEDOR
-========================= */
-
-.reservas-container {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/* =========================
-TARJETA RESERVA
-========================= */
-
-.reserva-card {
-  padding: 9px 14px;
-
-  background-color: var(--color-panel);
-
-  border: 1px solid var(--color-panel-border);
-  border-left: 5px solid var(--color-pending-border);
-  border-radius: 10px;
-
-  box-shadow: var(--shadow-card);
-
-  transition: box-shadow 0.15s ease;
-
-}
-
-.reserva-card:hover {
-  box-shadow: var(--shadow-card-hover);
-}
-
-/* El borde izquierdo indica el estado de la reserva */
-.reserva-card.completada {
-  border-left-color: var(--color-success);
-}
-
-.reserva-card.cancelada {
-  border-left-color: var(--color-danger);
-}
-
-/* =========================
-INFORMACIÓN PRINCIPAL
-========================= */
-
-/* Una sola fila: identidad | datos | acciones (el botón de estado va primero en las acciones) */
-.reserva-main {
-  display: grid;
-  grid-template-columns: minmax(130px, 210px) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-}
-
-.reserva-identity {
-  min-width: 0;
-}
-
-.reserva-cliente {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
-  font-size: 14px;
-  font-weight: 600;
-
-  color: var(--color-text);
-}
-
-.reserva-tatuador {
-  margin: 2px 0 0;
-
-  font-size: 11px;
-
   color: var(--color-muted);
 }
 
-/* =========================
-DATOS CLAVE (precio, avance, creación)
-========================= */
+/* ---------- Pestañas por estado ---------- */
 
-.reserva-info {
+.reservas-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 18px;
-  margin: 0;
+  gap: 6px;
+  margin-bottom: 14px;
 }
 
-.reserva-info dt {
-  font-size: 9px;
+.reservas-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 999px;
+  background: var(--color-panel);
+  color: var(--color-text-soft);
+  font: inherit;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.reservas-tab:hover {
+  border-color: var(--color-dark);
+}
+
+.reservas-tab:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+.reservas-tab-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.reservas-tab.is-active {
+  border-color: var(--color-dark);
+  background: var(--color-dark);
+  color: var(--color-on-dark);
+}
+
+.reservas-tab.is-active .reservas-tab-count {
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--color-on-dark);
+}
+
+/* Por cerrar: su conteo en naranja, para que llame la atención */
+.reservas-tab--por-cerrar .reservas-tab-count {
+  background: var(--color-busy-bg);
+  color: var(--color-busy-dot);
+}
+
+/* ---------- Filtros ---------- */
+
+/* La barra de filtros queda pegada arriba al bajar por la página (semana, pestañas y tabla),
+   con fondo propio para que el contenido no se vea por detrás. */
+.reservas-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: minmax(200px, 1.6fr) minmax(170px, 1.2fr) minmax(150px, 1fr) minmax(140px, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 10px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.reservas-filter {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--color-muted);
 }
 
-.reserva-info dd {
-  margin: 1px 0 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-text-soft);
-  white-space: nowrap;
-}
-
-/* Valor del tatuaje: en negrita y verde */
-.reserva-info .reserva-precio {
+.reservas-filter input,
+.reservas-filter select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
   font-size: 13px;
+  font-weight: 400;
+}
+
+.reservas-filter input:focus-visible,
+.reservas-filter select:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 1px;
+}
+
+/* Mis reservas: sin el filtro de tatuador */
+.reservas-toolbar--personal {
+  grid-template-columns: minmax(200px, 1.6fr) minmax(150px, 1fr) minmax(140px, 1fr) auto;
+}
+
+/* "Sin generar" elegido: el selector se ve amarillo, como la etiqueta de la tabla */
+.reservas-filter select.is-warning {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-gold-text);
   font-weight: 700;
-  color: var(--color-success);
 }
 
-/* =========================
-RESPONSIVE
-========================= */
-
-@media (max-width: 700px) {
-  .reserva-main {
-    grid-template-columns: 1fr auto;
-    gap: 10px;
-  }
-
-  .reserva-info {
-    grid-column: 1 / -1;
-    order: 3;
-  }
-
-  .reservation-card-actions {
-    order: 4;
-  }
-
+.reservas-clear {
+  min-height: 40px;
+  padding: 8px 16px;
 }
 
-/* KPIs cuadrados de ancho fijo: el número nunca pasa de 3 cifras,
-   así que no necesitan estirarse a todo el ancho */
-.reservas-kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 140px);
-  gap: 12px;
+/* ---------- Línea de puestos ---------- */
+
+.reservas-puestos-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: var(--color-text-soft);
+}
+
+.reservas-dot {
+  width: 9px;
+  height: 9px;
+  margin-left: 8px;
+  border-radius: 50%;
+}
+
+.reservas-dot:first-child {
+  margin-left: 0;
+}
+
+.reservas-dot--free { background: var(--color-success); }
+.reservas-dot--busy { background: var(--color-busy-dot); }
+.reservas-dot--off { background: var(--color-danger); }
+
+.reservas-puestos-link {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--color-gold-text);
+  text-decoration: none;
+}
+
+.reservas-puestos-link:hover {
+  text-decoration: underline;
+}
+
+/* La semana va entre los filtros y las pestañas de la lista */
+.reservas-page .calendar-week {
   margin-bottom: 22px;
 }
 
-/* KPIs: cada tarjeta lleva el fondo de su estado; el total va en oscuro */
-.reserva-kpi {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-top: 4px solid;
+/* Más baja que un calendario solo: la lista tiene que asomar debajo */
+.reservas-page .calendar-week .calendar-day {
+  min-height: 150px;
+}
+
+.reservas-page .calendar-month-header {
+  padding: 14px 20px;
+}
+
+.reservas-results {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+/* ---------- Tabla ---------- */
+
+.reservas-table-wrap {
+  border: 1px solid var(--color-panel-border);
   border-radius: 12px;
+  background: var(--color-panel);
   box-shadow: var(--shadow-card);
 }
 
-.reserva-kpi.completada {
-  background-color: var(--color-success-bg);
-  border-color: var(--color-success);
-  color: var(--color-success);
+.reservas-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
 }
 
-.reserva-kpi.total {
-  background-color: var(--color-dark);
-  border-color: var(--color-dark);
-  color: var(--color-on-dark);
-}
-
-.reserva-kpi.total .reserva-kpi-label {
-  color: var(--color-on-dark);
-  opacity: 0.85;
-}
-
-.reserva-kpi.cancelada {
-  background-color: var(--color-danger-bg);
-  border-color: var(--color-danger);
-  color: var(--color-danger);
-}
-
-.reserva-kpi.programada {
-  background-color: var(--color-pending-bg);
-  border-color: var(--color-pending-border);
-  color: var(--color-pending);
-}
-
-.reserva-kpi-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-text-soft);
-}
-
-.reserva-kpi-value {
-  font-size: 32px;
+.reservas-table th {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-panel-border);
+  font-size: 11px;
   font-weight: 700;
-  line-height: 1;
-}
-/* En celular, cuatro cuadrados chicos en dos filas */
-@media (max-width: 700px) {
-  .reservas-kpis {
-    grid-template-columns: repeat(2, minmax(0, 140px));
-  }
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-muted);
 }
 
-.reservation-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
+.reservas-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border-soft);
+  vertical-align: middle;
 }
-.reservation-card-actions .reservation-button {
-  padding: 5px 10px;
+
+.reservas-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.reservas-table tbody tr:hover td {
+  background: var(--color-surface);
+}
+
+.reservas-table th.is-number,
+.reservas-table td.is-number {
+  text-align: right;
+}
+
+/* Fila con sesiones por cerrar: marca naranja a la izquierda */
+.reservas-table tbody tr.is-pending td:first-child {
+  box-shadow: inset 4px 0 0 var(--color-busy-dot);
+}
+
+.reservas-table td > span {
+  display: block;
+}
+
+.reservas-client {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reservas-client:hover {
+  text-decoration: underline;
+}
+
+.reservas-client:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+/* El cliente va en gris: en la tabla manda el tatuador. */
+.reservas-table td.reservas-client-name {
+  color: var(--color-muted);
+}
+
+.reservas-sub {
+  margin-top: 2px;
   font-size: 12px;
+  color: var(--color-muted);
 }
 
-/* Botón de estado: muestra el estado de la reserva con su color y abre el modal para cambiarlo */
-.reservation-card-actions .reservation-status-button {
-  min-width: 96px;
+.reservas-when {
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
+
+.reservas-pending {
+  color: var(--color-busy-dot);
+}
+
+.reservas-progress {
+  position: relative;
+  width: 100%;
+  max-width: 110px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-border-soft);
+}
+
+.reservas-progress > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 3px;
+  background: var(--color-success);
+}
+
+.reservas-price {
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-success);
+  font-variant-numeric: tabular-nums;
+}
+
+.reservas-table .consent-badge {
+  margin-top: 0;
+}
+
+.reservas-actions {
+  width: 1%;
+  text-align: right;
+}
+
+.reservas-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Botón de estado (StatusMenu): color según el estado de la reserva */
+.reservation-status-button {
+  white-space: nowrap;
+}
+
 .reservation-status-button.programada {
   border-color: var(--color-pending-border);
   background: var(--color-pending-bg);
   color: var(--color-pending);
 }
+
 .reservation-status-button.programada:hover:not(:disabled) {
   background: var(--color-pending-bg-strong);
 }
+
 .reservation-status-button.completada {
   border-color: var(--color-success-border);
   background: var(--color-success-bg);
   color: var(--color-success);
 }
-.reservation-status-button.completada:hover:not(:disabled) {
-  filter: brightness(0.96);
-}
+
 .reservation-status-button.cancelada {
   border-color: var(--color-danger-border);
   background: var(--color-danger-bg);
   color: var(--color-danger);
 }
+
+.reservation-status-button.completada:hover:not(:disabled),
 .reservation-status-button.cancelada:hover:not(:disabled) {
   filter: brightness(0.96);
 }
 
-.reservas-filter-search input {
-  width: 220px;
-}
-.reservas-filters .reservas-filters-clear {
-  padding: 10px 14px;
-}
-/* Barra sobre el listado: "Crear reserva" a la izquierda y los filtros a continuación */
-.reservas-list-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-.reservas-list-meta {
-  margin-bottom: 12px;
-}
-.reservas-results {
+.reservas-table .reservation-status-button {
+  padding: 5px 10px;
   font-size: 12px;
-  color: var(--color-muted);
 }
+
+/* ---------- Paginación ---------- */
+
 .reservas-pagination {
   display: flex;
-  justify-content: center;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
   gap: 14px;
-  margin-top: 24px;
+  margin-top: 20px;
 }
+
 .reservas-pagination span {
   font-size: 12px;
   color: var(--color-text-soft);
 }
 
-/* =========================
-PUESTOS DEL ESTUDIO
-Borde superior verde si acepta sesiones, rojo si no.
-El número de fondo viene de .puesto-numero-fondo (index.css).
-========================= */
+/* ---------- Pantallas medianas: la columna de consentimiento se junta con la de cliente ---------- */
 
-.reservas-espacios {
-  margin-bottom: 28px;
-}
-.reservas-espacios h2 {
-  margin: 0 0 14px;
-  font-size: 16px;
-  font-weight: 600;
-}
-.reservas-ocupacion-note {
-  margin-bottom: 14px;
-  font-size: 12px;
-  color: var(--color-muted);
-}
-.reservas-espacios-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 12px;
-}
-.reserva-espacio-card {
-  display: grid;
-  gap: 6px;
-  padding: 12px 14px;
-  background: var(--color-panel);
-  border: 1px solid var(--color-panel-border);
-  border-top: 4px solid var(--color-success);
-  border-radius: 12px;
-  box-shadow: var(--shadow-card);
-}
-.reserva-espacio-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-}
-.reserva-espacio-card h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.reserva-espacio-card p {
-  margin: 0;
-  font-size: 11px;
-  color: var(--color-muted);
-}
-.reserva-espacio-today {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-.reserva-espacio-card strong {
-  font-size: 14px;
-  color: var(--color-text);
-}
-.reserva-espacio-card .reserva-espacio-availability {
-  margin: 0;
-}
-.reserva-espacio-full {
-  background: var(--color-danger-bg);
-  border-color: var(--color-danger-border);
-  border-top-color: var(--color-danger);
-}
-.reserva-espacio-full strong,
-.reserva-espacio-full .reserva-espacio-availability {
-  color: var(--color-danger);
-}
+@media (max-width: 1150px) {
+  .reservas-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
 
-/* Reserva del historial: atenuada y con borde punteado */
-.reserva-card.reserva-card-archivada {
-  border-left-style: dashed;
-  background: var(--color-bg);
-}
-
-/* Celular: los botones de la tarjeta usan todo su ancho y caben en una fila
-   (sin que "Borrar" baje solo). Va al final para ganarle a las reglas generales de arriba. */
-@media (max-width: 700px) {
-  .reservation-card-actions {
+  .reservas-filter--search {
     grid-column: 1 / -1;
-    justify-content: flex-start;
-    gap: 5px;
   }
 
-  .reservation-card-actions .reservation-button {
-    padding: 5px 8px;
+  .reservas-clear {
+    justify-self: start;
+  }
+}
+
+/* Botón "Más detalles": solo existe en las tarjetas del celular */
+.reservas-more-cell {
+  display: none;
+}
+
+/* ---------- Celular: cada fila es una tarjeta compacta ---------- */
+
+@media (max-width: 760px) {
+  .reservas-table-wrap {
+    border: none;
+    background: transparent;
+    box-shadow: none;
   }
 
-  .reservation-card-actions .reservation-status-button {
-    min-width: 0;
+  .reservas-table thead {
+    display: none;
+  }
+
+  .reservas-table,
+  .reservas-table tbody {
+    display: block;
+  }
+
+  .reservas-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 12px;
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--color-panel-border);
+    border-radius: 12px;
+    background: var(--color-panel);
+    box-shadow: var(--shadow-card);
+  }
+
+  .reservas-table td {
+    padding: 0;
+    border: none;
+  }
+
+  .reservas-table tbody tr:hover td {
+    background: transparent;
+  }
+
+  .reservas-table td[data-label="Tatuador"] {
+    grid-column: 1 / -1;
+  }
+
+  .reservas-table td.is-number {
+    text-align: left;
+  }
+
+  .reservas-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 3px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .reservas-table td[data-label="Tatuador"]::before,
+  .reservas-table td[data-label="Cliente"]::before {
+    content: none;
+  }
+
+  /* El cliente va justo bajo el tatuador, como segunda línea de la tarjeta */
+  .reservas-table td[data-label="Cliente"] {
+    grid-column: 1 / -1;
+    margin-top: -6px;
+    font-size: 13px;
+  }
+
+  /* Cerrada, la tarjeta no muestra avance ni precio */
+  .reservas-table tr:not(.is-expanded) td.reservas-extra {
+    display: none;
+  }
+
+  .reservas-table td.reservas-more-cell {
+    display: flex;
+    align-items: end;
+    justify-content: flex-end;
+  }
+
+  .reservas-more {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: var(--color-text-soft);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .reservas-more:focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+
+  .reservas-table tbody tr.is-pending td:first-child {
+    box-shadow: none;
+  }
+
+  .reservas-table tbody tr.is-pending {
+    border-left: 4px solid var(--color-busy-dot);
+  }
+
+  .reservas-actions {
+    position: absolute;
+    width: auto;
+  }
+
+  .reservas-table tr {
+    position: relative;
+  }
+
+  .reservas-table .reservas-actions {
+    top: 10px;
+    right: 10px;
+  }
+
+  /* Búsqueda arriba; fecha y puesto lado a lado. "Limpiar" solo aparece cuando hay filtros. */
+  /* Debajo de la barra superior del celular (también pegada arriba) */
+  .reservas-toolbar {
+    top: 60px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  /* Más baja al quedar pegada: sin los títulos de cada campo (los lectores de pantalla los siguen leyendo) */
+  .reservas-toolbar .reservas-filter > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .reservas-clear:disabled {
+    display: none;
+  }
+
+  .reservas-puestos-link {
+    margin-left: 0;
   }
 }

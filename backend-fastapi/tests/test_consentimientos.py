@@ -70,7 +70,7 @@ class ConsentValidationTests(unittest.TestCase):
                                                             representanteRut='11.111.111-2'))
 
     def test_ruts_phones_and_dates_are_checked(self):
-        self.assertIn('RUT del tatuador', self.errores(tatuadorRut='12.345.678-0'))
+        self.assertEqual(self.errores(tatuadorRut=None), '', 'el RUT del tatuador ya no viene del formulario')
         self.assertIn('dígito verificador', self.errores(clienteRut='30.000.001-3'))
         self.assertIn('teléfono del cliente', self.errores(clienteTelefono='llamar a las 5'))
         self.assertIn('nacimiento del cliente', self.errores(clienteNacimiento='2999-01-01'))
@@ -108,17 +108,35 @@ class ConsentEndpointTests(unittest.TestCase):
 
     def test_reception_creates_and_the_row_is_cleaned(self):
         self.sign_in('recepcion', OTRO)
-        db = fake_db(usuarios=[{'id': TATUADOR, 'nombre': 'Jaimito', 'rol': 1}], roles=[{'id': 1, 'nombre': 'tatuador'}],
-                     insert=FILA)
+        db = fake_db(usuarios=[{'id': TATUADOR, 'nombre': 'Jaimito', 'rol': 1, 'rut': '123456785'}],
+                     roles=[{'id': 1, 'nombre': 'tatuador'}], insert=FILA)
         with patch('main.client', return_value=db):
+            # El RUT del tatuador que mande el formulario se ignora: vale el de su perfil.
             response = self.api.post('/api/consentimientos', json={**BODY, 'clienteNombre': '  Camila   Rojas ',
-                                                                   'representanteNombre': 'Ignorado'})
+                                                                   'representanteNombre': 'Ignorado', 'tatuadorRut': '11.111.111-1'})
         self.assertEqual(response.status_code, 201, response.text)
         self.assertEqual(response.json()['folio'], 42)
         fila = db.insertadas[0]
         self.assertEqual((fila['cliente_nombre'], fila['cliente_rut'], fila['tatuador_rut']), ('Camila Rojas', '300000010', '123456785'))
         self.assertIsNone(fila['representante_nombre'])  # adulto: el representante no se guarda
         self.assertEqual((fila['tatuador_nombre'], fila['creado_por']), ('Jaimito', OTRO))
+
+    def test_artist_without_a_registered_rut_cannot_be_used(self):
+        self.sign_in('recepcion', OTRO)
+        db = fake_db(usuarios=[{'id': TATUADOR, 'nombre': 'Jaimito', 'rol': 1, 'rut': None}], roles=[{'id': 1, 'nombre': 'tatuador'}])
+        with patch('main.client', return_value=db):
+            response = self.api.post('/api/consentimientos', json=BODY)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn('Jaimito no tiene su RUT registrado', response.json()['detail'])
+        self.assertEqual(db.insertadas, [])
+
+    def test_artist_data_takes_the_rut_from_the_profile(self):
+        self.sign_in('tatuador', TATUADOR)
+        db = fake_db(consentimientos=[FILA], usuarios=[{'rut': '300000010'}])
+        with patch('main.client', return_value=db):
+            response = self.api.get(f'/api/consentimientos/tatuador/{TATUADOR}')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['rut'], '300000010', 'el del perfil, no el del último consentimiento')
 
     def test_artist_only_sees_own_pdf(self):
         self.sign_in('tatuador', OTRO)
@@ -142,6 +160,7 @@ class ConsentEndpointTests(unittest.TestCase):
         self.assertIn(('consentimientos', 'tatuador', TATUADOR), db.filtros)
         self.assertEqual(rows[0]['folio'], 42)
         self.assertFalse(rows[0]['menorDeEdad'])
+        self.assertNotIn('clienteRut', rows[0])  # la lista no expone el RUT del cliente
 
 
 if __name__ == '__main__':

@@ -268,7 +268,8 @@ class RegisterTests(unittest.TestCase):
     def setUp(self):
         self.api = TestClient(main.app)
         main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'a', 'role': 'admin'}
-        self.body = {'email': 'Nuevo@Estudio.cl', 'nombre': '  Ana   Pérez ', 'password': 'una-clave-segura', 'rol': 2, 'modalidad': 1}
+        self.body = {'email': 'Nuevo@Estudio.cl', 'nombre': '  Ana   Pérez ', 'password': 'una-clave-segura', 'rol': 2, 'modalidad': 1,
+                     'rut': '12.345.678-5'}
 
     def tearDown(self):
         main.app.dependency_overrides.clear()
@@ -305,7 +306,7 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         sent = db.auth.admin.create_user.call_args.args[0]
         self.assertEqual((sent['email'], sent['email_confirm'], sent['user_metadata']), ('nuevo@estudio.cl', True, {'nombre': 'Ana Pérez', 'modalidad': 1}))
-        self.tables['usuarios'].update.assert_called_with({'nombre': 'Ana Pérez', 'rol': 2, 'modalidad': 1, 'activo': True})
+        self.tables['usuarios'].update.assert_called_with({'nombre': 'Ana Pérez', 'rol': 2, 'modalidad': 1, 'activo': True, 'rut': '123456785'})
         self.assertIn('Ya puede iniciar sesión', response.json()['message'])
 
     @patch('main.client')
@@ -314,7 +315,8 @@ class RegisterTests(unittest.TestCase):
         self.fake_db(client, created_profile=False)
         response = self.api.post('/api/usuarios/', json={**self.body, 'activo': True})
         self.assertEqual(response.status_code, 201, response.text)
-        self.tables['usuarios'].insert.assert_called_with({'id': 'u', 'nombre': 'Ana Pérez', 'rol': 2, 'modalidad': 1, 'activo': True})
+        self.tables['usuarios'].insert.assert_called_with({'id': 'u', 'nombre': 'Ana Pérez', 'rol': 2, 'modalidad': 1, 'activo': True,
+                                                          'rut': '123456785'})
 
     @patch('main.client')
     def test_artist_needs_a_modality_and_admin_gets_none(self, client):
@@ -323,8 +325,35 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(self.api.post('/api/usuarios/', json={**self.body, 'modalidad': 9}).status_code, 422)
         self.assertEqual(self.api.post('/api/usuarios/', json={**self.body, 'rol': 7}).status_code, 422)
         db.auth.admin.create_user.assert_not_called()
-        self.assertEqual(self.api.post('/api/usuarios/', json={**self.body, 'rol': 1}).status_code, 201)
+        self.assertEqual(self.api.post('/api/usuarios/', json={**self.body, 'rol': 1, 'rut': None}).status_code, 201)
         self.assertIsNone(db.auth.admin.create_user.call_args.args[0]['user_metadata']['modalidad'])
+        self.assertNotIn('rut', self.tables['usuarios'].update.call_args.args[0], 'un admin no lleva RUT de tatuador')
+
+    @patch('main.client')
+    def test_artist_needs_a_valid_rut(self, client):
+        db = self.fake_db(client)
+        for rut in (None, '', '12.345.678-0'):
+            with self.subTest(rut=rut):
+                response = self.api.post('/api/usuarios/', json={**self.body, 'rut': rut})
+                self.assertEqual(response.status_code, 422)
+                self.assertIn('RUT del tatuador', response.json()['detail'])
+        db.auth.admin.create_user.assert_not_called()
+
+    @patch('main.client')
+    def test_duplicate_rut_removes_the_account(self, client):
+        db = self.fake_db(client)
+        original = db.table.side_effect
+
+        def duplicated(name):
+            mock = original(name)
+            if name == 'usuarios':
+                mock.update.return_value.eq.return_value.execute.side_effect = APIError({'code': '23505', 'message': 'duplicate key'})
+            return mock
+        db.table.side_effect = duplicated
+        response = self.api.post('/api/usuarios/', json=self.body)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('con ese RUT', response.json()['detail'])
+        db.auth.admin.delete_user.assert_called_once_with('u')
 
     @patch('main.client')
     def test_short_password_and_duplicate_email(self, client):
@@ -347,6 +376,58 @@ class RegisterTests(unittest.TestCase):
         db.table.side_effect = broken
         self.assertEqual(self.api.post('/api/usuarios/', json=self.body).status_code, 503)
         db.auth.admin.delete_user.assert_called_once_with('u')
+
+
+class ArtistRutTests(unittest.TestCase):
+    """PATCH /api/usuarios/{id}/rut: administración o recepción registran el RUT del tatuador; él no lo cambia."""
+    URL = '/api/usuarios/11111111-1111-1111-1111-111111111111/rut'
+
+    def setUp(self):
+        self.api = TestClient(main.app)
+        self.addCleanup(main.app.dependency_overrides.clear)
+        main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'r', 'role': 'recepcion', 'name': 'Paula'}
+
+    def fake(self, client, rol='tatuador', rut=None):
+        query = client.return_value.table.return_value.select.return_value.eq.return_value.execute
+        query.side_effect = [SimpleNamespace(data=[{'id': 'x', 'nombre': 'Vicente', 'rol': 1, 'rut': rut}]),
+                             SimpleNamespace(data=[{'nombre': rol}])]
+        return client.return_value.table.return_value.update
+
+    def test_artist_cannot_set_it(self):
+        main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'x', 'role': 'tatuador'}
+        self.assertEqual(self.api.patch(self.URL, json={'rut': '12345678-5'}).status_code, 403)
+
+    @patch('main.client')
+    def test_invalid_rut_is_rejected_before_the_database(self, client):
+        response = self.api.patch(self.URL, json={'rut': '12345678-0'})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn('RUT del tatuador', response.json()['detail'])
+        client.assert_not_called()
+
+    @patch('main.log_event')
+    @patch('main.client')
+    def test_reception_registers_it_and_it_is_logged(self, client, log_event):
+        update = self.fake(client)
+        response = self.api.patch(self.URL, json={'rut': '12.345.678-5'})
+        self.assertEqual(response.status_code, 200, response.text)
+        update.assert_called_once_with({'rut': '123456785'})
+        self.assertEqual(log_event.call_args.args[3], 'Registró el RUT de Vicente.')
+
+    @patch('main.log_event')
+    @patch('main.client')
+    def test_only_artists_have_a_rut(self, client, log_event):
+        update = self.fake(client, rol='recepcion')
+        self.assertEqual(self.api.patch(self.URL, json={'rut': '12345678-5'}).status_code, 403)
+        update.assert_not_called()
+
+    @patch('main.log_event')
+    @patch('main.client')
+    def test_rut_of_another_user_is_a_conflict(self, client, log_event):
+        update = self.fake(client)
+        update.return_value.eq.return_value.execute.side_effect = APIError({'code': '23505', 'message': 'duplicate key'})
+        response = self.api.patch(self.URL, json={'rut': '12345678-5'})
+        self.assertEqual(response.status_code, 409)
+        log_event.assert_not_called()
 
 
 class ReceptionTests(unittest.TestCase):

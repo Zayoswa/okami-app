@@ -21,6 +21,8 @@ export function rutValidationError(value) {
   const rut = normalizeRut(value);
   if (!rut) return "Ingresa el RUT del cliente con su dígito verificador.";
   if (!/^\d{1,9}[0-9K]$/.test(rut) || /^0+$/.test(rut.slice(0, -1))) return "Ingresa un RUT válido, sin puntos y con guion. Ej: 12345678-5.";
+  // Los RUT chilenos en uso tienen 7 u 8 dígitos (desde 1.000.000): "1122-K" no es un RUT real.
+  if (!/^[1-9]\d{6,7}$/.test(rut.slice(0, -1))) return "El RUT debe tener 7 u 8 dígitos antes del guion. Ej: 12345678-5.";
   if (rutVerifier(rut.slice(0, -1)) !== rut.slice(-1)) return "El dígito verificador no corresponde al RUT ingresado.";
   return "";
 }

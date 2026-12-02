@@ -27,6 +27,7 @@ test("un menor de edad necesita representante con RUT válido", () => {
 });
 
 test("revisa RUT del tatuador, teléfonos, fechas y campos del trabajo", () => {
+  assert.match(consentError({ ...valid(), tatuadorRut: "" }, TODAY), /no tiene su RUT registrado/, "el RUT del tatuador viene de su perfil");
   assert.match(consentError({ ...valid(), tatuadorRut: "12345678-0" }, TODAY), /RUT del tatuador/);
   assert.match(consentError({ ...valid(), clienteTelefono: "llamar en la tarde" }, TODAY), /teléfono del cliente/);
   assert.match(consentError({ ...valid(), fecha: "2026-11-10" }, TODAY), /fecha del consentimiento/);
@@ -51,6 +52,13 @@ test("desde una reserva copia cliente, tatuador, zona y diseño", () => {
   });
   assert.deepEqual([form.reservaId, form.tatuadorId, form.clienteNombre, form.clienteRut, form.zonaCuerpo, form.descripcion],
     ["r1", "7", "Ana Pérez", "30000001-0", "Espalda", "Dragón japonés con nubes"]);
+  assert.equal(form.clienteNacimiento, "", "reserva antigua sin fecha: queda para escribirla");
+});
+
+test("la fecha de nacimiento del cliente viene de la reserva", () => {
+  const form = fromReservation(emptyConsent(TODAY), { id: "r1", tatuadorId: 7, cliente: "Ana Pérez", clienteRut: "300000010", clienteNacimiento: "2009-03-15" });
+  assert.equal(form.clienteNacimiento, "2009-03-15");
+  assert.equal(isMinor(form), true, "si es menor, el formulario pide al representante");
 });
 
 test("el folio se muestra con seis dígitos", () => {

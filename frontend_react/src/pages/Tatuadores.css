@@ -1,7 +1,7 @@
 /* =========================
    TATUADORES (admin y recepción)
-   Botón "Agregar tatuador" (abre una ventana), pestañas Activos / Inactivos y tarjetas con el mismo estilo
-   que Espacios: borde superior verde = con acceso, rojo = desactivado.
+   Botón "Agregar usuario" (abre una ventana), pestañas Activos / Inactivos con buscador,
+   y la lista de usuarios a la izquierda con la ficha del elegido a la derecha (debajo en celular).
 ========================= */
 
 .artists-page {
@@ -159,157 +159,6 @@
   color: var(--color-muted);
 }
 
-.artists-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.artist-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-
-  background: var(--color-panel);
-  border: 1px solid var(--color-panel-border);
-  border-top: 4px solid var(--color-success);
-  border-radius: 12px;
-  box-shadow: var(--shadow-card);
-}
-
-.artist-card-off {
-  background: var(--color-danger-bg);
-  border-color: var(--color-danger-border);
-  border-top-color: var(--color-danger);
-}
-
-.artist-card-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.artist-card-header > div {
-  min-width: 0;
-}
-
-.artist-card h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.artist-avatar {
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--color-dark);
-  color: var(--color-on-dark);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.artist-card-off .artist-avatar {
-  opacity: 0.55;
-}
-
-/* Etiquetas bajo el nombre: rol (siempre) y modalidad de arriendo (solo tatuadores) */
-.artist-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.artist-role {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--color-dark);
-  color: var(--color-on-dark);
-}
-
-.artist-role-admin {
-  background: var(--color-gold-text);
-  color: #fff;
-}
-
-.artist-role-recepcion {
-  background: var(--color-pending);
-  color: #fff;
-}
-
-.artist-modality {
-  display: inline-block;
-  padding: 2px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-surface-muted);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-text-soft);
-}
-
-.artist-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.artist-status::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.artist-status-ok {
-  color: var(--color-success);
-}
-
-.artist-status-off {
-  color: var(--color-danger);
-}
-
-.artist-card-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: auto;
-}
-
-.artist-card-actions .reservation-button {
-  flex: 1;
-  padding: 9px 14px;
-  font-size: 12px;
-}
-
-/* Borrar definitivo: rojo lleno, distinto del "Desactivar" con borde rojo */
-.artist-card-actions .artist-delete {
-  flex: 0 0 auto;
-  border-color: var(--color-danger);
-  background: var(--color-danger);
-  color: #fff;
-}
-
-.artist-card-actions .artist-delete:hover {
-  background: #6c2424;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .artists-form input,
   .artists-form select {
@@ -317,7 +166,465 @@
   }
 }
 
-/* Editar: botón chico a la izquierda; las demás acciones ocupan el resto */
-.artist-card-actions .artist-edit {
-  flex: 0 0 auto;
+/* ---------- Resumen: tatuadores activos por modalidad ---------- */
+
+.artists-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--color-text-soft);
+}
+
+.artists-summary strong {
+  margin-right: 4px;
+}
+
+.user-chip {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-soft);
+  white-space: nowrap;
+}
+
+.user-chip--warn {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+/* ---------- Buscador junto a las pestañas ---------- */
+
+.artists-search {
+  flex: 0 1 300px;
+}
+
+.artists-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.artists-search input:focus {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 1px;
+}
+
+.artists-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- Lista + ficha ---------- */
+
+.users-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.users-list {
+  margin: 0;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+  list-style: none;
+}
+
+.users-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 10px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.users-list li + li .users-row {
+  margin-top: 2px;
+}
+
+.users-row:hover {
+  background: var(--color-surface);
+}
+
+.users-row:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: -2px;
+}
+
+/* Elegido: fondo oscuro, como el módulo activo del menú lateral */
+.users-row.is-selected,
+.users-row.is-selected:hover {
+  background: var(--color-dark);
+  color: var(--color-on-dark);
+}
+
+.users-row-text {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.users-row-text strong,
+.users-row-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.users-row-text strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.users-row-text span {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.users-row.is-selected .users-row-text span {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* Avatar con el color de su rol (mismo código que la etiqueta de rol de la barra) */
+.users-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.users-avatar--tatuador {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-gold-text);
+}
+
+.users-avatar--recepcion {
+  border-color: var(--color-pending-border);
+  background: var(--color-pending-bg);
+  color: var(--color-pending);
+}
+
+.users-avatar.is-off {
+  border-color: var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+}
+
+/* Punto de acceso: verde con acceso, rojo sin acceso */
+.users-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.users-dot.is-on {
+  background: var(--color-success);
+}
+
+.users-dot.is-off {
+  background: var(--color-danger);
+}
+
+.users-detail {
+  position: sticky;
+  top: 16px;
+  min-width: 0;
+  scroll-margin-top: 72px;
+}
+
+/* ---------- Ficha ---------- */
+
+.user-detail {
+  padding: 22px 24px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.user-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.user-detail-avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--color-dark);
+  color: var(--color-on-dark);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.user-detail-avatar--off {
+  background: var(--color-border);
+  color: var(--color-muted);
+}
+
+.user-detail-heading {
+  min-width: 0;
+}
+
+.user-detail-heading h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.user-detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+.user-detail-tags .role-badge {
+  margin-top: 0;
+}
+
+.user-detail-access {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 10px 12px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.user-detail-access > span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.user-detail-access.is-on {
+  border-color: var(--color-success-border);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.user-detail-access.is-off {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.user-detail-section {
+  margin: 22px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-panel-border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.user-detail-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.user-detail-stats > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-soft);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.user-detail-stats dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.user-detail-stats dd {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.user-detail-stats dd small {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.user-detail-stats > div > span {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.user-state {
+  width: fit-content;
+  margin-top: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px !important;
+  font-weight: 700;
+}
+
+.user-state--ok { background: var(--color-success-bg); color: var(--color-success) !important; }
+.user-state--warn { background: var(--color-warning-bg); color: var(--color-gold-text) !important; }
+.user-state--danger { background: var(--color-danger-bg); color: var(--color-danger) !important; }
+.user-state--muted { background: var(--color-surface-muted); }
+
+.user-detail-next {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 4px solid var(--color-gold);
+  border-radius: 0 10px 10px 0;
+  background: var(--color-surface);
+}
+
+.user-detail-next strong {
+  font-size: 15px;
+}
+
+.user-detail-next strong::first-letter {
+  text-transform: uppercase;
+}
+
+.user-detail-next span,
+.user-detail-note,
+.user-detail-since {
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.user-detail-note {
+  margin: 0;
+}
+
+.user-detail-access + .user-detail-note {
+  margin-top: 14px;
+}
+
+.user-detail-since {
+  margin: 18px 0 0;
+  font-size: 12px;
+}
+
+.user-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-panel-border);
+}
+
+.user-detail-actions .reservation-button {
+  padding: 9px 16px;
+  font-size: 13px;
+}
+
+/* Borrar definitivo: rojo lleno, distinto del "Desactivar" con borde rojo */
+.user-detail-actions .artist-delete {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: #fff;
+}
+
+.user-detail-actions .artist-delete:hover {
+  background: #6c2424;
+}
+
+/* Celular y tablet: la ficha va debajo de la lista */
+@media (max-width: 900px) {
+  .users-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .users-detail {
+    position: static;
+  }
+
+  .artists-search {
+    flex: 1 1 100%;
+  }
+
+  .user-detail {
+    padding: 18px;
+  }
+}
+
+/* "Volver a la lista": solo cuando la ficha queda debajo de la lista */
+.users-detail-back {
+  display: none;
+  margin-bottom: 10px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--color-gold-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .users-detail-back {
+    display: inline-block;
+  }
+
+  /* El scroll deja la ficha justo bajo la barra superior fija */
+  .users-detail,
+  .users-layout {
+    scroll-margin-top: 76px;
+  }
 }

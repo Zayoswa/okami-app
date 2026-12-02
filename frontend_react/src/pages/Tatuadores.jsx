@@ -1,10 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { authRequest } from "../services/authService";
+import { reservationsRepository } from "../services/reservationsRepository";
 import LoadingScreen from "../components/LoadingScreen";
 import Notice from "../components/Notice";
 import AddArtistModal from "../components/AddArtistModal";
 import EditUserModal from "../components/EditUserModal";
+import UserDetailPanel from "../components/UserDetailPanel";
 import useConfirm from "../hooks/useConfirm";
+import { timeInSantiago, todayInSantiago } from "../utils/calendar";
+import { roleLabel } from "../utils/access";
+import { artistMonthStats, matchesName, titularPuestoOf } from "../utils/userProfile";
 import "./Tatuadores.css";
 
 // Iniciales para el avatar: "Ana María Pérez" -> "AP".
@@ -19,11 +24,8 @@ const TABS = [
   { id: "inactivos", label: "Inactivos", empty: "No hay usuarios desactivados." },
 ];
 
-// Etiqueta de rol y orden en el listado: recepción y luego tatuadores.
-const ROLE_TAGS = {
-  recepcion: { label: "Recepción", order: 0 },
-  tatuador: { label: "Tatuador", order: 1 },
-};
+// Orden en el listado: recepción y luego tatuadores.
+const ROLE_ORDER = { recepcion: 0, tatuador: 1 };
 
 // Qué usuarios ve cada rol en el listado: el admin ve tatuadores y recepción; recepción solo tatuadores.
 const VISIBLE_ROLES = {
@@ -31,9 +33,12 @@ const VISIBLE_ROLES = {
   recepcion: ["tatuador"],
 };
 
-// Admin y recepción: ver a los usuarios del estudio, registrar cuentas y activar o desactivar su acceso.
-// Recepción cambia el acceso de tatuadores; el admin, también el de recepción (lo valida el backend).
-// Solo el admin puede borrar definitivamente a un tatuador inactivo.
+const monthName = new Intl.DateTimeFormat("es-CL", { month: "long", year: "numeric", timeZone: "UTC" });
+
+// Admin y recepción: lista de usuarios a la izquierda y la ficha del elegido a la derecha
+// (en celular, la ficha va debajo de la lista). Registrar cuentas y activar o desactivar su acceso;
+// recepción cambia el acceso de tatuadores; el admin, también el de recepción (lo valida el backend).
+// Solo el admin puede borrar definitivamente a un tatuador inactivo y ve el arriendo del mes en la ficha.
 export default function Tatuadores({ user }) {
   const [users, setUsers] = useState([]);
   const [modalities, setModalities] = useState([]);
@@ -43,30 +48,69 @@ export default function Tatuadores({ user }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [tab, setTab] = useState("activos");
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
+  // Datos de la ficha (reservas, puestos y arriendo): si fallan, la lista igual funciona.
+  const [extra, setExtra] = useState({ reservas: null, puestos: [], rent: null });
   const [confirm, confirmModal] = useConfirm();
+  const detailRef = useRef(null);
+  const layoutRef = useRef(null);
   const isAdmin = user?.role === "admin";
   const canDelete = isAdmin;
+  const today = todayInSantiago();
 
   async function load() {
     const [rows, modes, rolDisponible] = await Promise.all([authRequest("/api/usuarios/"), authRequest("/api/modalidad/"), authRequest("/api/rol/")]);
     setUsers(rows
-      .filter(row => ROLE_TAGS[row.role])
-      .sort((a, b) => ROLE_TAGS[a.role].order - ROLE_TAGS[b.role].order || a.nombre.localeCompare(b.nombre, "es")));
+      .filter(row => row.role in ROLE_ORDER)
+      .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.nombre.localeCompare(b.nombre, "es")));
     setModalities(modes);
     setRoles(rolDisponible);
   }
   useEffect(() => {
     Promise.resolve().then(load).catch(cause => setError(cause.message)).finally(() => setLoading(false));
-  }, []);
+    let active = true;
+    Promise.allSettled([
+      reservationsRepository.list(),
+      reservationsRepository.puestos(),
+      isAdmin ? authRequest(`/api/arriendos?mes=${encodeURIComponent(todayInSantiago().slice(0, 7))}`) : Promise.resolve(null),
+    ]).then(([reservas, puestos, rent]) => {
+      if (!active) return;
+      setExtra({
+        reservas: reservas.status === "fulfilled" ? reservas.value : null,
+        puestos: puestos.status === "fulfilled" ? puestos.value : [],
+        rent: rent.status === "fulfilled" ? rent.value : null,
+      });
+    });
+    return () => { active = false; };
+  }, [isAdmin]);
 
   const modalityName = useMemo(() => new Map(modalities.map(m => [String(m.id), m.nombre])), [modalities]);
   const visibleRoles = VISIBLE_ROLES[user?.role] ?? [];
   const listed = users.filter(row => visibleRoles.includes(row.role));
   const activos = listed.filter(row => row.activo);
   const inactivos = listed.filter(row => !row.activo);
-  const visibles = tab === "activos" ? activos : inactivos;
+  const visibles = (tab === "activos" ? activos : inactivos).filter(row => matchesName(row.nombre, search));
+  // El elegido; si no hay ninguno (o quedó fuera del filtro), el primero de la lista.
+  const selected = visibles.find(row => row.id === selectedId) ?? visibles[0] ?? null;
+
+  // Contador por modalidad de los tatuadores activos (para ver de un vistazo cómo está compuesto el estudio).
+  const modalityCounts = new Map();
+  for (const row of activos.filter(item => item.role === "tatuador")) {
+    const name = modalityName.get(String(row.modalidad)) ?? "Sin modalidad";
+    modalityCounts.set(name, (modalityCounts.get(name) ?? 0) + 1);
+  }
+  const byModality = [...modalityCounts].sort((a, b) => b[1] - a[1]);
+
+  function choose(row) {
+    setSelectedId(row.id);
+    // En celular la ficha está debajo de la lista: se lleva a la vista.
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+    }
+  }
 
   // Ejecuta un cambio y recarga el listado. reloadError: mensaje si el cambio se hizo pero no se pudo recargar.
   async function run(request, reloadError) {
@@ -129,23 +173,53 @@ export default function Tatuadores({ user }) {
   }
 
   const counts = { activos: activos.length, inactivos: inactivos.length };
-  const emptyText = TABS.find(item => item.id === tab).empty;
+  const emptyText = search.trim() ? "Nadie coincide con la búsqueda." : TABS.find(item => item.id === tab).empty;
+
+  // Botones de la ficha (los mismos permisos que antes tenían las tarjetas).
+  const actions = selected && (selected.role === "tatuador" || isAdmin) && (
+    <>
+      <button type="button" disabled={busy} onClick={() => { setMessage(""); setEditing(selected); }}
+        className="reservation-button reservation-button-secondary">
+        Editar
+      </button>
+      <button type="button" disabled={busy} onClick={() => toggle(selected)}
+        className={`reservation-button ${selected.activo ? "reservation-button-danger" : "reservation-button-secondary"}`}>
+        {selected.activo ? "Desactivar acceso" : "Activar acceso"}
+      </button>
+      {selected.role === "tatuador" && !selected.activo && canDelete && (
+        <button type="button" disabled={busy} onClick={() => remove(selected)} className="reservation-button artist-delete">
+          Borrar
+        </button>
+      )}
+    </>
+  );
 
   return (
     <section className="artists-page">
-      <h1>{isAdmin ? "Usuarios" : "Tatuadores"}</h1>
-      <p className="dashboard-description">
-        {isAdmin ? "Registra a los tatuadores y a recepción, y administra su acceso."
-          : "Registra a los tatuadores del estudio y administra su acceso."}
-      </p>
+      <div className="page-header">
+        <div>
+          <h1>{isAdmin ? "Usuarios" : "Tatuadores"}</h1>
+          <p className="dashboard-description">
+            {isAdmin ? "Registra a los tatuadores y a recepción, y administra su acceso."
+              : "Registra a los tatuadores del estudio y administra su acceso."}
+          </p>
+        </div>
+        <button type="button" className="reservation-button artists-add" onClick={() => { setMessage(""); setAdding(true); }}
+          disabled={loading || roles.length === 0}>
+          {isAdmin ? "Agregar usuario" : "Agregar tatuador"}
+        </button>
+      </div>
       {error && <Notice tone="danger">{error}</Notice>}
       {message && <Notice tone="ok">{message}</Notice>}
 
+      {!loading && byModality.length > 0 && (
+        <p className="artists-summary">
+          <strong>{activos.filter(row => row.role === "tatuador").length} tatuadores activos</strong>
+          {byModality.map(([name, count]) => <span key={name} className="user-chip">{name} {count}</span>)}
+        </p>
+      )}
+
       <div className="artists-toolbar">
-        <button type="button" className="reservation-button artists-add" onClick={() => { setMessage(""); setAdding(true); }}
-          disabled={loading || roles.length === 0}>
-          + {isAdmin ? "Agregar usuario" : "Agregar tatuador"}
-        </button>
         <div className="artists-tabs" role="tablist" aria-label="Usuarios por acceso">
           {TABS.map(item => (
             <button key={item.id} type="button" role="tab" id={`artists-tab-${item.id}`} aria-controls="artists-panel"
@@ -156,48 +230,61 @@ export default function Tatuadores({ user }) {
             </button>
           ))}
         </div>
+        <label className="artists-search">
+          <span className="artists-sr">Buscar por nombre</span>
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre" maxLength={60} />
+        </label>
       </div>
 
       <div id="artists-panel" role="tabpanel" aria-labelledby={`artists-tab-${tab}`}>
         {loading ? <LoadingScreen message="Cargando usuarios…" />
           : visibles.length === 0 ? <p className="artists-empty">{emptyText}</p>
           : (
-            <ul className="artists-grid">
-              {visibles.map(row => (
-                <li key={row.id} className={`artist-card${row.activo ? "" : " artist-card-off"}`}>
-                  <div className="artist-card-header">
-                    <span className="artist-avatar" aria-hidden="true">{initials(row.nombre)}</span>
-                    <div>
-                      <h3>{row.nombre}</h3>
-                      <div className="artist-tags">
-                        <span className={`artist-role artist-role-${row.role}`}>{ROLE_TAGS[row.role].label}</span>
-                        {row.role === "tatuador" && (
-                          <span className="artist-modality" title="Modalidad de arriendo">{modalityName.get(String(row.modalidad)) ?? "Sin modalidad"}</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <p className={`artist-status${row.activo ? " artist-status-ok" : " artist-status-off"}`}>
-                    {row.activo ? "Acceso habilitado" : "Acceso desactivado"}
-                  </p>
-                  {(row.role === "tatuador" || isAdmin) && <div className="artist-card-actions">
-                    <button type="button" disabled={busy} onClick={() => { setMessage(""); setEditing(row); }}
-                      className="reservation-button reservation-button-secondary artist-edit">
-                      Editar
-                    </button>
-                    {(row.role === "tatuador" || isAdmin) && <button type="button" disabled={busy} onClick={() => toggle(row)}
-                      className={`reservation-button ${row.activo ? "reservation-button-danger" : "reservation-button-secondary"}`}>
-                      {row.activo ? "Desactivar acceso" : "Activar acceso"}
-                    </button>}
-                    {row.role === "tatuador" && !row.activo && canDelete && (
-                      <button type="button" disabled={busy} onClick={() => remove(row)} className="reservation-button artist-delete">
-                        Borrar
+            <div className="users-layout" ref={layoutRef}>
+              <ul className="users-list" aria-label="Usuarios">
+                {visibles.map(row => {
+                  const puesto = row.role === "tatuador" ? titularPuestoOf(extra.puestos, row.id) : null;
+                  const detalle = row.role === "tatuador"
+                    ? [modalityName.get(String(row.modalidad)) ?? "Sin modalidad", puesto?.nombre].filter(Boolean).join(" · ")
+                    : "Recepción";
+                  const isSelected = selected?.id === row.id;
+                  return (
+                    <li key={row.id}>
+                      <button type="button" className={`users-row${isSelected ? " is-selected" : ""}`} aria-pressed={isSelected} onClick={() => choose(row)}>
+                        <span className={`users-avatar users-avatar--${row.role}${row.activo ? "" : " is-off"}`} aria-hidden="true">{initials(row.nombre)}</span>
+                        <span className="users-row-text">
+                          <strong>{row.nombre}</strong>
+                          <span>{row.role === "tatuador" ? `${roleLabel(row.role)} · ${detalle}` : detalle}</span>
+                        </span>
+                        <span className={`users-dot${row.activo ? " is-on" : " is-off"}`} title={row.activo ? "Acceso habilitado" : "Acceso desactivado"} aria-label={row.activo ? "Acceso habilitado" : "Acceso desactivado"} />
                       </button>
-                    )}
-                  </div>}
-                </li>
-              ))}
-            </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <div className="users-detail" ref={detailRef}>
+                {/* Solo en celular (la ficha queda debajo de la lista): vuelve arriba, a la lista */}
+                {selected && (
+                  <button type="button" className="users-detail-back"
+                    onClick={() => layoutRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                    ‹ Volver a la lista
+                  </button>
+                )}
+                {selected && (
+                  <UserDetailPanel
+                    person={selected}
+                    initials={initials(selected.nombre)}
+                    modalidad={modalityName.get(String(selected.modalidad))}
+                    puesto={selected.role === "tatuador" ? titularPuestoOf(extra.puestos, selected.id) : null}
+                    stats={selected.role === "tatuador" && extra.reservas ? artistMonthStats(extra.reservas, selected.id, today, timeInSantiago()) : null}
+                    rent={extra.rent?.filas?.find(fila => String(fila.tatuadorId) === String(selected.id)) ?? null}
+                    monthLabel={monthName.format(new Date(`${today.slice(0, 7)}-15T12:00:00Z`)).replace(/^./, (c) => c.toUpperCase())}
+                    actions={actions}
+                  />
+                )}
+              </div>
+            </div>
           )}
       </div>
 

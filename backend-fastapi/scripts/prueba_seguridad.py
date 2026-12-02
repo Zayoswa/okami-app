@@ -10,14 +10,18 @@ Intenta lo que haría alguien malintencionado y comprueba que se rechaza:
   5. Escalar privilegios (recepción creando un admin) o colar campos extra en el cuerpo.
   6. Inyección SQL y textos gigantes en los campos y filtros.
   7. CORS desde un sitio ajeno y el registro de actividad, que no se puede editar ni borrar.
+  8. Consentimientos (datos de salud): clave pública, consentimientos de otro tatuador y edición o borrado.
 También informa (sin fallar) lo que conviene revisar: límite de intentos de login y cabeceras de seguridad.
 
 No deja rastro: lo único que crea es una reserva de prueba (cliente "Prueba Seguridad", RUT 30.000.098-3, año 2031)
-que se borra al final aunque algo falle; no escribe en el registro de Actividad.
+que se borra al final aunque algo falle; no escribe en el registro de Actividad. Los consentimientos no se pueden
+borrar (ni siquiera el backend), así que la prueba solo intenta crearlos con peticiones que deben rechazarse y
+comprueba al final que no quedó ninguno nuevo.
 """
 import os
 import sys
 import uuid
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -123,7 +127,8 @@ with patch('main.log_event'):
         abiertas = []
         for metodo, ruta in rutas:
             url = ruta.replace('{puesto_id}', '1').replace('{tatuador_id}', FALSO).replace('{user_id}', FALSO) \
-                      .replace('{reservation_id}', FALSO).replace('{session_id}', FALSO).replace('{pago_id}', FALSO)
+                      .replace('{reservation_id}', FALSO).replace('{session_id}', FALSO).replace('{pago_id}', FALSO) \
+                      .replace('{consent_id}', FALSO)
             for headers in ({}, {'Authorization': 'Bearer token-inventado'}):
                 codigo = api.request(metodo, url, headers=headers, json={}).status_code
                 if codigo != 401:
@@ -216,8 +221,78 @@ with patch('main.log_event'):
                 except Exception as exc:  # noqa: BLE001
                     ok(f'ni el backend puede {accion} el registro de actividad', True, f'rechazado: {getattr(exc, "code", type(exc).__name__)}')
 
+        # 8. Consentimientos -----------------------------------------------------------------------------
+        print('\n8) Consentimientos (datos de salud)')
+        try:
+            antes = db.table('consentimientos').select('id,tatuador').execute().data
+        except Exception as exc:  # noqa: BLE001
+            antes = None
+            ok('la tabla consentimientos existe (migración 018)', False, f'{getattr(exc, "code", type(exc).__name__)}')
+        if antes is not None:
+            try:
+                filas = anon.table('consentimientos').select('*').limit(5).execute().data
+                ok('la clave pública no puede leer consentimientos', not filas, f'{len(filas)} filas visibles' if filas else 'sin filas')
+            except Exception as exc:  # noqa: BLE001
+                ok('la clave pública no puede leer consentimientos', True, f'rechazado: {getattr(exc, "code", type(exc).__name__)}')
+            try:
+                anon.table('consentimientos').insert({'fecha': '2031-03-10', 'tatuador': A['id'], 'tatuador_nombre': 'x',
+                                                       'tatuador_rut': RUT, 'cliente_nombre': 'x', 'cliente_rut': RUT,
+                                                       'cliente_nacimiento': '2000-01-01', 'descripcion': 'x',
+                                                       'zona_cuerpo': 'x', 'tipo_tatuaje': 'Nuevo'}).execute()
+                ok('la clave pública no puede crear consentimientos', False, 'la escritura se aceptó')
+            except Exception as exc:  # noqa: BLE001
+                ok('la clave pública no puede crear consentimientos', True, f'rechazado: {getattr(exc, "code", type(exc).__name__)}')
+            # Con un id que no existe: si el permiso faltara, no cambiaría ninguna fila real.
+            for accion, fn in (('editar', lambda: db.table('consentimientos').update({'descripcion': 'alterado'}).eq('id', FALSO).execute()),
+                               ('borrar', lambda: db.table('consentimientos').delete().eq('id', FALSO).execute())):
+                try:
+                    fn()
+                    ok(f'ni el backend puede {accion} un consentimiento', False, 'la base aceptó la operación')
+                except Exception as exc:  # noqa: BLE001
+                    ok(f'ni el backend puede {accion} un consentimiento', True, f'rechazado: {getattr(exc, "code", type(exc).__name__)}')
+
+            # El backend sí debe poder agregar. Se prueba con una fecha inválida: si tiene el permiso, la base rechaza
+            # la fecha (22007) antes de crear la fila o gastar un folio; si no lo tiene, responde 42501.
+            try:
+                db.table('consentimientos').insert({'fecha': 'no-es-fecha', 'tatuador': A['id'], 'tatuador_nombre': 'x',
+                                                    'tatuador_rut': RUT, 'cliente_nombre': 'x', 'cliente_rut': RUT,
+                                                    'cliente_nacimiento': '2000-01-01', 'descripcion': 'x',
+                                                    'zona_cuerpo': 'x', 'tipo_tatuaje': 'Nuevo'}).execute()
+                ok('el backend conserva el permiso para agregar consentimientos', False, 'se aceptó una fecha inválida')
+            except Exception as exc:  # noqa: BLE001
+                codigo = getattr(exc, 'code', type(exc).__name__)
+                ok('el backend conserva el permiso para agregar consentimientos', codigo != '42501', f'la base respondió {codigo}')
+
+            consentimiento = {'fecha': date.today().isoformat(), 'tatuadorId': B['id'], 'tatuadorRut': RUT,
+                              'clienteNombre': 'Prueba Seguridad', 'clienteRut': RUT, 'clienteNacimiento': '1990-01-01',
+                              'descripcion': 'Prueba', 'zonaCuerpo': 'Brazo', 'tipoTatuaje': 'Nuevo'}
+            como(A)
+            r = api.post('/api/consentimientos', json=consentimiento)
+            ok('un tatuador no puede crear consentimientos a nombre de otro', r.status_code == 403, r.status_code)
+            r = api.post('/api/consentimientos', json={**consentimiento, 'tatuadorId': A['id'],
+                                                       'clienteNacimiento': f'{date.today().year - 10}-01-01'})
+            ok('un menor de edad sin representante se rechaza', r.status_code == 422, r.json().get('detail'))
+            r = api.post('/api/consentimientos', json={**consentimiento, 'tatuadorId': A['id'],
+                                                       'clienteNombre': "Robert'); DROP TABLE consentimientos;--"})
+            ok('un nombre con SQL en el consentimiento se rechaza', r.status_code == 422, r.json().get('detail'))
+            r = api.get(f'/api/consentimientos/tatuador/{B["id"]}')
+            ok('un tatuador no ve el RUT ni el teléfono de otro tatuador', r.status_code == 403, r.status_code)
+            lista = api.get('/api/consentimientos')
+            ajenos = [c['folio'] for c in lista.json() if str(c['tatuadorId']) != str(A['id'])] if lista.status_code == 200 else ['error']
+            ok('un tatuador solo lista los consentimientos de sus clientes', lista.status_code == 200 and not ajenos,
+               f'{lista.status_code}; folios ajenos: {ajenos[:5]}' if ajenos else f'{len(lista.json())} propios')
+            ajeno = next((c['id'] for c in antes if str(c['tatuador']) != str(A['id'])), None)
+            if ajeno:
+                r = api.get(f'/api/consentimientos/{ajeno}/pdf')
+                ok('un tatuador no puede abrir el PDF del consentimiento de otro', r.status_code == 404, r.status_code)
+            else:
+                aviso('no hay consentimientos de otro tatuador para probar el PDF ajeno')
+            ok('el PDF de un consentimiento inexistente responde 404', api.get(f'/api/consentimientos/{FALSO}/pdf').status_code == 404)
+            despues = db.table('consentimientos').select('id').execute().data
+            ok('la prueba no dejó consentimientos nuevos', len(despues) == len(antes), f'{len(antes)} -> {len(despues)}')
+
         # Avisos (no fallan la prueba) -----------------------------------------------------------------
-        print('\n8) Para revisar (no fallan la prueba)')
+        print('\n9) Para revisar (no fallan la prueba)')
         codigos = [api.post('/auth/login', json={'email': 'nadie-existe@okami.test', 'password': f'mala-{i}'}).status_code for i in range(6)]
         if 429 not in codigos:
             aviso(f'login: 6 intentos fallidos seguidos no se frenan en la API ({codigos}); solo queda el límite propio de Supabase Auth')

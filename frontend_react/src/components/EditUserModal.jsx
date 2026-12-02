@@ -2,9 +2,11 @@ import { useState } from "react";
 import { authRequest } from "../services/authService";
 import useModalDialog from "../hooks/useModalDialog";
 import Notice from "./Notice";
+import { formatRut, normalizeRut, rutValidationError, typedRut } from "../utils/rut";
 
-// Ventana para editar el rol (tatuador / recepción, solo admin) y la modalidad de un tatuador.
-//   person             usuario de la tarjeta: { id, nombre, role, modalidad }
+// Ventana para editar el rol (tatuador / recepción, solo admin), la modalidad y el RUT de un tatuador.
+// El RUT lo registra administración o recepción: el tatuador no lo cambia y su consentimiento lo toma de aquí.
+//   person             usuario de la tarjeta: { id, nombre, role, modalidad, rut }
 //   roles              roles que se pueden elegir (vacío: el rol no se edita, por ejemplo para recepción)
 //   modalities         catálogo de modalidades
 //   onSaved(message)   se guardó: el padre recarga el listado y cierra la ventana
@@ -15,6 +17,7 @@ export default function EditUserModal({ person, roles, modalities, onSaved, onCl
   const rolActual = roles.find(r => r.nombre.trim().toLowerCase() === person.role);
   const [rol, setRol] = useState(rolActual ? String(rolActual.id) : "");
   const [modalidad, setModalidad] = useState(person.modalidad ? String(person.modalidad) : "");
+  const [rut, setRut] = useState(formatRut(person.rut ?? ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -23,7 +26,9 @@ export default function EditUserModal({ person, roles, modalities, onSaved, onCl
   const nuevoRol = rolElegido ? rolElegido.nombre.trim().toLowerCase() : person.role;
   const cambiaRol = nuevoRol !== person.role;
   const cambiaModalidad = nuevoRol === "tatuador" && modalidad !== String(person.modalidad ?? "");
-  const sinCambios = !cambiaRol && !cambiaModalidad;
+  const cambiaRut = nuevoRol === "tatuador" && normalizeRut(rut) !== (person.rut ?? "");
+  const sinCambios = !cambiaRol && !cambiaModalidad && !cambiaRut;
+  const rutStatus = rut.trim() ? rutValidationError(rut) : null;
 
   function close() {
     if (!busy) onClose();
@@ -32,23 +37,38 @@ export default function EditUserModal({ person, roles, modalities, onSaved, onCl
   async function submit(event) {
     event.preventDefault();
     if (busy || sinCambios) return;
+    if (nuevoRol === "tatuador" && rutValidationError(rut)) {
+      setError(rut.trim() ? rutValidationError(rut).replace(" del cliente", "") : "Ingresa el RUT del tatuador.");
+      return;
+    }
     setBusy(true); setError("");
+    const hechos = [];
     try {
       if (cambiaRol) {
         await authRequest(`/api/usuarios/${person.id}/rol`, {
           method: "PATCH",
           body: JSON.stringify({ rol: Number(rol), modalidad: nuevoRol === "tatuador" && modalidad ? Number(modalidad) : null }),
         });
-        onSaved(`${person.nombre} ahora es ${nuevoRol === "tatuador" ? "tatuador" : "recepción"}.`);
-      } else {
+        hechos.push(`ahora es ${nuevoRol === "tatuador" ? "tatuador" : "recepción"}`);
+      } else if (cambiaModalidad) {
         await authRequest(`/api/usuarios/${person.id}/modalidad`, {
           method: "PATCH",
           body: JSON.stringify({ modalidad: Number(modalidad) }),
         });
         const nombre = modalities.find(m => String(m.id) === modalidad)?.nombre ?? "la nueva modalidad";
-        onSaved(`${person.nombre} ahora tiene modalidad ${nombre}.`);
+        hechos.push(`ahora tiene modalidad ${nombre}`);
       }
+      if (cambiaRut) {
+        await authRequest(`/api/usuarios/${person.id}/rut`, { method: "PATCH", body: JSON.stringify({ rut: normalizeRut(rut) }) });
+        hechos.push(person.rut ? "tiene su RUT corregido" : "tiene su RUT registrado");
+      }
+      onSaved(`${person.nombre} ${hechos.join(" y ")}.`);
     } catch (cause) {
+      // Si una parte ya se guardó (por ejemplo, el rol), se recarga el listado para no mostrar datos viejos.
+      if (hechos.length) {
+        onSaved(`${person.nombre} ${hechos.join(" y ")}, pero no se pudo guardar el resto: ${cause.message}`);
+        return;
+      }
       setError(cause.message);
       setBusy(false);
     }
@@ -62,7 +82,7 @@ export default function EditUserModal({ person, roles, modalities, onSaved, onCl
         <button type="button" className="reservation-modal-close" onClick={close} aria-label="Cerrar">×</button>
       </div>
       <p className="reservation-modal-description">
-        {canEditRole ? "Cambia su rol en el estudio o, si es tatuador, su modalidad de arriendo." : "Cambia su modalidad de arriendo."}
+        {canEditRole ? "Cambia su rol en el estudio o, si es tatuador, su modalidad de arriendo y su RUT." : "Cambia su modalidad de arriendo y su RUT."}
       </p>
 
       <form className="artists-form" onSubmit={submit}>
@@ -84,6 +104,16 @@ export default function EditUserModal({ person, roles, modalities, onSaved, onCl
             </label>
           )}
         </div>
+        {nuevoRol === "tatuador" && (
+          <label>RUT del tatuador
+            <input required value={rut} onChange={e => { setRut(typedRut(e.target.value)); setError(""); }} onBlur={() => setRut(formatRut(rut))}
+              maxLength={11} placeholder="11222333-K" autoComplete="off" aria-describedby="edit-rut-hint" aria-invalid={Boolean(rutStatus)}
+              className={rutStatus === "" ? "input-valid" : rutStatus ? "input-invalid" : ""} />
+            <small id="edit-rut-hint" className={rutStatus ? "hint-error" : ""}>
+              {rutStatus ? rutStatus.replace(" del cliente", "") : person.rut ? "Va automático en sus consentimientos." : "Sin RUT registrado: sin él no se pueden crear sus consentimientos."}
+            </small>
+          </label>
+        )}
         {cambiaRol && person.role === "tatuador" && (
           <small>Al pasar a recepción deja de tener modalidad y arriendo. Si es titular de un puesto o tiene sesiones programadas, primero hay que resolverlas.</small>
         )}
