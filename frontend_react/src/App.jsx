@@ -5,14 +5,14 @@ import Dashboard from "./pages/Dashboard";
 import { homeForUser } from "./utils/access";
 import ModuleAccess from "./components/ModuleAccess";
 import LoadingScreen from "./components/LoadingScreen";
-
+import Notice from "./components/Notice";
 import { restoreSession, signOut } from "./services/authService";
 import Invitacion from "./pages/Invitacion";
-import Espacios from "./pages/Espacios";
+import CrearClave from "./pages/CrearClave";
 
-import Notice from "./components/Notice";
 // Los módulos se cargan bajo demanda; mientras llega su código,
 // el <Suspense> de Dashboard muestra la pantalla de carga.
+const Espacios = lazy(() => import("./pages/Espacios"));
 const Reservas = lazy(() => import("./pages/Reservas"));
 const MisReservas = lazy(() => import("./pages/MisReservas"));
 const Tatuadores = lazy(() => import("./pages/Tatuadores"));
@@ -48,6 +48,8 @@ function App() {
     try { await signOut(); } finally { setUser(null); }
   }
   if (loading) return <LoadingScreen fullScreen message="Comprobando sesión…" />;
+  // Cuenta pendiente (entró con la contraseña temporal): solo puede crear su contraseña; después entra con su rol.
+  if (user?.pendiente) return <CrearClave user={user} setUser={setUser} onLogout={logout} />;
   return (
     <> {error && <Notice tone="danger">{error}</Notice>}<Routes>
       <Route path="/invitacion" element={<Invitacion setUser={setUser} />} />

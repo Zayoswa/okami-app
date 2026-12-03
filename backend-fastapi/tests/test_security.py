@@ -64,8 +64,14 @@ class LoginRateLimitTests(unittest.TestCase):
 
     def test_blocks_after_too_many_failures(self, client):
         client.return_value.auth.sign_in_with_password.side_effect = wrong_password
-        codes = [self.login().status_code for _ in range(main.LOGIN_MAX_FAILURES)]
-        self.assertEqual(codes, [401] * main.LOGIN_MAX_FAILURES)
+        responses = [self.login() for _ in range(main.LOGIN_MAX_FAILURES)]
+        self.assertEqual([r.status_code for r in responses], [401] * (main.LOGIN_MAX_FAILURES - 1) + [429])
+        details = [r.json()['detail'] for r in responses]
+        # Los dos primeros fallos no dan pistas; desde el tercero se avisa cuántos intentos quedan.
+        self.assertEqual(details[:2], ['Correo o contraseña incorrectos.'] * 2)
+        self.assertIn('Te quedan 2 intentos', details[2])
+        self.assertIn('Te queda 1 intento antes', details[3])
+        self.assertIn('Demasiados intentos', details[4], 'el quinto fallo ya avisa el bloqueo')
 
         blocked = self.login()
         self.assertEqual(blocked.status_code, 429)

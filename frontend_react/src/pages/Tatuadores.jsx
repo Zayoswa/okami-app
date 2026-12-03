@@ -6,6 +6,7 @@ import Notice from "../components/Notice";
 import AddArtistModal from "../components/AddArtistModal";
 import EditUserModal from "../components/EditUserModal";
 import UserDetailPanel from "../components/UserDetailPanel";
+import TempPasswordModal from "../components/TempPasswordModal";
 import useConfirm from "../hooks/useConfirm";
 import { timeInSantiago, todayInSantiago } from "../utils/calendar";
 import { roleLabel } from "../utils/access";
@@ -52,6 +53,8 @@ export default function Tatuadores({ user }) {
   const [selectedId, setSelectedId] = useState(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
+  // Contraseña temporal recién generada (alta o nueva clave), que se muestra una sola vez.
+  const [credential, setCredential] = useState(null);
   // Datos de la ficha (reservas, puestos y arriendo): si fallan, la lista igual funciona.
   const [extra, setExtra] = useState({ reservas: null, puestos: [], rent: null });
   const [confirm, confirmModal] = useConfirm();
@@ -167,9 +170,31 @@ export default function Tatuadores({ user }) {
     try { await load(); } catch { setError("El cambio se guardó, pero no se pudo actualizar el listado. Recarga la página."); }
   }
 
-  async function created(text) {
+  async function created(text, nueva) {
     setAdding(false); setError(""); setMessage(text); setTab("activos");
+    if (nueva?.claveTemporal) setCredential({ ...nueva, titulo: "Cuenta creada" });
     try { await load(); } catch { setError("El usuario se registró, pero no se pudo actualizar el listado. Recarga la página."); }
+  }
+
+  // Contraseña temporal nueva: para una cuenta pendiente que perdió la primera, o para alguien que olvidó su
+  // contraseña (no hay correo de recuperación). La cuenta queda pendiente hasta que cree una nueva.
+  async function newTemporaryPassword(row) {
+    if (busy) return;
+    const ok = await confirm({
+      title: row.clave_temporal ? "Nueva contraseña temporal" : "Restablecer contraseña",
+      message: row.clave_temporal
+        ? `Se generará otra contraseña temporal para ${row.nombre}. La anterior dejará de servir.`
+        : `Se generará una contraseña temporal para ${row.nombre} y su contraseña actual dejará de servir. Al entrar deberá crear una nueva.`,
+      confirmLabel: "Generar",
+      tone: "warning",
+    });
+    if (!ok) return;
+    await run(async () => {
+      const data = await authRequest(`/api/usuarios/${row.id}/clave-temporal`, { method: "POST" });
+      setCredential({ nombre: row.nombre, claveTemporal: data.claveTemporal,
+        titulo: row.clave_temporal ? "Nueva contraseña temporal" : "Contraseña restablecida" });
+      return data.message;
+    }, "Se generó la contraseña, pero no se pudo actualizar el listado. Recarga la página.");
   }
 
   const counts = { activos: activos.length, inactivos: inactivos.length };
@@ -178,6 +203,13 @@ export default function Tatuadores({ user }) {
   // Botones de la ficha (los mismos permisos que antes tenían las tarjetas).
   const actions = selected && (selected.role === "tatuador" || isAdmin) && (
     <>
+      {selected.activo && (
+        <button type="button" disabled={busy} onClick={() => newTemporaryPassword(selected)}
+          className="reservation-button reservation-button-secondary"
+          title={selected.clave_temporal ? "Genera otra contraseña temporal" : "Para quien olvidó su contraseña: genera una temporal"}>
+          {selected.clave_temporal ? "Nueva contraseña temporal" : "Restablecer contraseña"}
+        </button>
+      )}
       <button type="button" disabled={busy} onClick={() => { setMessage(""); setEditing(selected); }}
         className="reservation-button reservation-button-secondary">
         Editar
@@ -256,7 +288,9 @@ export default function Tatuadores({ user }) {
                           <strong>{row.nombre}</strong>
                           <span>{row.role === "tatuador" ? `${roleLabel(row.role)} · ${detalle}` : detalle}</span>
                         </span>
-                        <span className={`users-dot${row.activo ? " is-on" : " is-off"}`} title={row.activo ? "Acceso habilitado" : "Acceso desactivado"} aria-label={row.activo ? "Acceso habilitado" : "Acceso desactivado"} />
+                        {row.clave_temporal && row.activo
+                          ? <span className="users-pending" title="Todavía no crea su contraseña">Pendiente</span>
+                          : <span className={`users-dot${row.activo ? " is-on" : " is-off"}`} title={row.activo ? "Acceso habilitado" : "Acceso desactivado"} aria-label={row.activo ? "Acceso habilitado" : "Acceso desactivado"} />}
                       </button>
                     </li>
                   );
@@ -293,6 +327,7 @@ export default function Tatuadores({ user }) {
       {editing && <EditUserModal person={editing} modalities={modalities}
         roles={isAdmin ? roles.filter(r => visibleRoles.includes(r.nombre.trim().toLowerCase())) : []}
         onSaved={saved} onClose={() => setEditing(null)} />}
+      {credential && <TempPasswordModal credential={credential} onClose={() => setCredential(null)} />}
       {confirmModal}
     </section>
   );

@@ -12,7 +12,7 @@ const lastOf = (mes) => shiftDate(firstOf(shiftMonth(mes, 1)), -1);
 
 const DEFAULT_MONTH_COUNT = 3;
 // Lo más largo que se puede elegir en "Personalizado" (el historial de arriendo llega hasta 24 meses).
-export const MAX_CUSTOM_MONTHS = 24;
+const MAX_CUSTOM_MONTHS = 24;
 
 // Accesos rápidos fijos, en el orden en que se muestran (después va "Personalizado").
 export const PERIOD_PRESETS = [

@@ -8,7 +8,7 @@ function session() {
 function remember(data) {
   sessionStorage.setItem(key, JSON.stringify({ access_token: data.access_token, refresh_token: data.refresh_token }));
 }
-export function clearSession() { sessionStorage.removeItem(key); }
+function clearSession() { sessionStorage.removeItem(key); }
 async function send(path, options = {}, jwt) {
   return apiRequest(`${API_BASE_URL}${path}`, {
     ...options, headers: { "Content-Type": "application/json", ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}) },

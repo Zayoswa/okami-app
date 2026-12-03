@@ -98,6 +98,12 @@ export default function Reservas({ user, personal = false }) {
     updateFilter("fecha", filters.fecha === fecha ? "" : fecha);
   }
 
+  // "Hoy": vuelve a la semana actual y la lista muestra las sesiones de hoy.
+  function showToday() {
+    setSelectedDate(today);
+    if (filters.fecha !== today) updateFilter("fecha", today);
+  }
+
   // Elegir una fecha en el filtro también lleva la semana a ese día.
   function changeDateFilter(fecha) {
     updateFilter("fecha", fecha);
@@ -244,7 +250,7 @@ export default function Reservas({ user, personal = false }) {
 
         {message && <Notice tone="ok">{message}</Notice>}
 
-        <CalendarWeek sesiones={weekSessions} selectedDate={selectedDate} activeDate={filters.fecha} today={today} onNavigate={setSelectedDate} onSelectDate={selectDay}
+        <CalendarWeek sesiones={weekSessions} selectedDate={selectedDate} activeDate={filters.fecha} today={today} onNavigate={setSelectedDate} onToday={showToday} onSelectDate={selectDay}
           onOpen={(sesion) => { setMessage(""); setViewingSessionId(sesion.id); }} />
 
         {/* Pestañas por estado, con su conteo  */}

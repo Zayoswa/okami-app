@@ -12,7 +12,7 @@ const RENT_STATE = {
 };
 
 // Ficha del usuario elegido en la lista de Usuarios: datos de la cuenta y, para un tatuador, su mes.
-//   person      { id, nombre, role, activo, creado_en }
+//   person      { id, nombre, role, activo, creado_en, clave_temporal }
 //   modalidad   nombre de su modalidad (tatuador)
 //   puesto      puesto del que es titular, o null
 //   stats       artistMonthStats(...) o null si no se pudieron cargar las reservas
@@ -34,13 +34,20 @@ export default function UserDetailPanel({ person, initials, modalidad, puesto, s
               ? <span className="user-chip">RUT {formatRut(person.rut)}</span>
               : <span className="user-chip user-chip--warn" title="Sin RUT no se pueden crear sus consentimientos. Agrégalo con Editar.">Sin RUT</span>)}
             {puesto && <span className="user-chip">Titular de {puesto.nombre}</span>}
+            {person.clave_temporal && <span className="user-chip user-chip--pending">Pendiente de activación</span>}
           </p>
         </div>
       </header>
 
-      <p className={`user-detail-access${person.activo ? " is-on" : " is-off"}`}>
-        <span aria-hidden="true" />{person.activo ? "Acceso habilitado: puede iniciar sesión" : "Acceso desactivado: no puede iniciar sesión"}
-      </p>
+      {person.clave_temporal && person.activo ? (
+        <p className="user-detail-access is-pending">
+          <span aria-hidden="true" />Pendiente: debe entrar con su contraseña temporal y crear la suya
+        </p>
+      ) : (
+        <p className={`user-detail-access${person.activo ? " is-on" : " is-off"}`}>
+          <span aria-hidden="true" />{person.activo ? "Acceso habilitado: puede iniciar sesión" : "Acceso desactivado: no puede iniciar sesión"}
+        </p>
+      )}
 
       {isArtist && (
         <>

@@ -200,6 +200,12 @@
   color: var(--color-danger);
 }
 
+.user-chip--pending {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-gold-text);
+}
+
 /* ---------- Buscador junto a las pestañas ---------- */
 
 .artists-search {
@@ -254,7 +260,7 @@
 
 .users-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 10px;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -360,6 +366,18 @@
   background: var(--color-danger);
 }
 
+/* Cuenta pendiente: todavía no crea su contraseña (entra con la temporal). */
+.users-pending {
+  padding: 1px 8px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 999px;
+  background: var(--color-warning-bg);
+  color: var(--color-gold-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .users-detail {
   position: sticky;
   top: 16px;
@@ -453,6 +471,44 @@
   border-color: var(--color-danger-border);
   background: var(--color-danger-bg);
   color: var(--color-danger);
+}
+
+.user-detail-access.is-pending {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-gold-text);
+}
+
+/* ---------- Contraseña temporal recién generada ---------- */
+.temp-password-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+}
+
+.temp-password-row > span {
+  min-width: 150px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.temp-password-value {
+  padding: 6px 12px;
+  border: 1px dashed var(--color-gold);
+  border-radius: 8px;
+  background: var(--color-warning-bg);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.temp-password-modal small {
+  display: block;
+  margin-top: 8px;
+  color: var(--color-muted);
 }
 
 .user-detail-section {

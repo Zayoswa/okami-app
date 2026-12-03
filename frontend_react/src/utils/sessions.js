@@ -56,7 +56,7 @@ export function artistConflicts(sesiones, candidate, tatuadorId, reservaId) {
     item.tatuadorId === tatuadorId && overlaps(item, candidate));
 }
 
-export function hasValidHours(sesion) {
+function hasValidHours(sesion) {
   return Boolean(sesion.fecha && sesion.horaInicio && sesion.horaFin && sesion.horaFin > sesion.horaInicio);
 }
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { reservationStatuses } from "../data/reservationStatuses";
 import { shiftDate, weekDays, weekLabel } from "../utils/calendar";
 import { formatFullDate } from "../utils/format";
@@ -7,12 +7,24 @@ import "./CalendarWeek.css";
 const weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
 // Semana de Reservas y Mis reservas: lunes a domingo del día elegido, con todas sus sesiones.
-// sesiones: ya filtradas por quien la usa. Flechas y "Hoy" → onNavigate(fecha); clic en el número de un día →
+// sesiones: ya filtradas por quien la usa. Flechas → onNavigate(fecha); "Hoy" → onToday() (vuelve a esta semana y
+// muestra las sesiones de hoy; sin onToday, solo vuelve a esta semana); clic en el número de un día →
 // onSelectDate(fecha); clic en una sesión → onOpen(sesion) (abre su detalle). activeDate: día destacado (el filtrado).
 // En celular la semana parte plegada: una franja con los 7 días y cuántas sesiones tiene cada uno, para llegar rápido
 // a la lista de reservas. "Ver sesiones de la semana" la despliega. En pantallas grandes siempre se ve completa.
-export default function CalendarWeek({ sesiones, selectedDate, activeDate = "", today, onNavigate, onSelectDate, onOpen }) {
+export default function CalendarWeek({ sesiones, selectedDate, activeDate = "", today, onNavigate, onToday, onSelectDate, onOpen }) {
   const [open, setOpen] = useState(false);
+  // "Hoy" se ilumina un instante al apretarlo (aunque ya se esté en esta semana) y vuelve a su color.
+  const [flash, setFlash] = useState(false);
+  const flashTimer = useRef(null);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
+
+  function goToday() {
+    setFlash(true);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(false), 350);
+    if (onToday) onToday(); else onNavigate(today);
+  }
   const week = weekDays(selectedDate);
   const ordered = [...sesiones].sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
 
@@ -22,7 +34,8 @@ export default function CalendarWeek({ sesiones, selectedDate, activeDate = "", 
         <h2 id="calendar-week-title" aria-live="polite">{weekLabel(week)}</h2>
         <div className="calendar-navigation">
           <button type="button" className="reservation-button reservation-button-secondary" onClick={() => onNavigate(shiftDate(selectedDate, -7))} aria-label="Semana anterior">‹</button>
-          <button type="button" className="reservation-button reservation-button-secondary" onClick={() => onNavigate(today)}>Hoy</button>
+          <button type="button" className={`reservation-button reservation-button-secondary${flash ? " is-flash" : ""}`}
+            title="Ir a esta semana y ver las sesiones de hoy" onClick={goToday}>Hoy</button>
           <button type="button" className="reservation-button reservation-button-secondary" onClick={() => onNavigate(shiftDate(selectedDate, 7))} aria-label="Semana siguiente">›</button>
         </div>
       </div>

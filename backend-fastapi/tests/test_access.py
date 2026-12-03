@@ -167,7 +167,7 @@ class AccessTests(unittest.TestCase):
     def test_role_comes_from_database(self, client):
         query = client.return_value.table.return_value.select.return_value.eq.return_value.execute
         query.side_effect = [SimpleNamespace(data=[{'id':'real-id','nombre':'Dueño','rol':3,'activo':True}]), SimpleNamespace(data=[{'nombre':'Admin'}])]
-        self.assertEqual(main.profile('real-id'), {'id':'real-id','name':'Dueño','role':'admin'})
+        self.assertEqual(main.profile('real-id'), {'id':'real-id','name':'Dueño','role':'admin','pendiente':False})
 
     @patch('main.client')
     def test_mock_password_no_longer_bypasses_auth(self, client):
@@ -230,7 +230,7 @@ class AccessTests(unittest.TestCase):
             SimpleNamespace(data=[{'nombre':'Admin'}])]
         r = self.api.post('/auth/login', json={'email':'owner@example.com','password':'example-password'})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()['user'], {'id':'auth-uuid','name':'Dueño real','role':'admin'})
+        self.assertEqual(r.json()['user'], {'id':'auth-uuid','name':'Dueño real','role':'admin','pendiente':False})
         db.table.assert_any_call('usuarios')
         query.assert_any_call('id', 'auth-uuid')
 
@@ -268,7 +268,7 @@ class RegisterTests(unittest.TestCase):
     def setUp(self):
         self.api = TestClient(main.app)
         main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'a', 'role': 'admin'}
-        self.body = {'email': 'Nuevo@Estudio.cl', 'nombre': '  Ana   Pérez ', 'password': 'una-clave-segura', 'rol': 2, 'modalidad': 1,
+        self.body = {'email': 'Nuevo@Estudio.cl', 'nombre': '  Ana   Pérez ', 'rol': 2, 'modalidad': 1,
                      'rut': '12.345.678-5'}
 
     def tearDown(self):
@@ -306,8 +306,20 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         sent = db.auth.admin.create_user.call_args.args[0]
         self.assertEqual((sent['email'], sent['email_confirm'], sent['user_metadata']), ('nuevo@estudio.cl', True, {'nombre': 'Ana Pérez', 'modalidad': 1}))
-        self.tables['usuarios'].update.assert_called_with({'nombre': 'Ana Pérez', 'rol': 2, 'modalidad': 1, 'activo': True, 'rut': '123456785'})
-        self.assertIn('Ya puede iniciar sesión', response.json()['message'])
+        self.tables['usuarios'].update.assert_called_with({'nombre': 'Ana Pérez', 'rol': 2, 'modalidad': 1, 'activo': True,
+                                                          'clave_temporal': True, 'rut': '123456785'})
+        # La contraseña la genera el servidor y se entrega una sola vez en la respuesta.
+        clave = response.json()['claveTemporal']
+        self.assertEqual(sent['password'], clave)
+        self.assertEqual(len(clave), 10)
+        self.assertIn('pendiente de activación', response.json()['message'])
+
+    @patch('main.client')
+    def test_password_sent_by_an_old_form_is_ignored(self, client):
+        db = self.fake_db(client)
+        response = self.api.post('/api/usuarios/', json={**self.body, 'password': 'la-que-escribio-el-admin'})
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertNotEqual(db.auth.admin.create_user.call_args.args[0]['password'], 'la-que-escribio-el-admin')
 
     @patch('main.client')
     def test_without_the_auth_trigger_the_profile_is_inserted(self, client):
@@ -316,7 +328,7 @@ class RegisterTests(unittest.TestCase):
         response = self.api.post('/api/usuarios/', json={**self.body, 'activo': True})
         self.assertEqual(response.status_code, 201, response.text)
         self.tables['usuarios'].insert.assert_called_with({'id': 'u', 'nombre': 'Ana Pérez', 'rol': 2, 'modalidad': 1, 'activo': True,
-                                                          'rut': '123456785'})
+                                                          'clave_temporal': True, 'rut': '123456785'})
 
     @patch('main.client')
     def test_artist_needs_a_modality_and_admin_gets_none(self, client):
@@ -356,9 +368,8 @@ class RegisterTests(unittest.TestCase):
         db.auth.admin.delete_user.assert_called_once_with('u')
 
     @patch('main.client')
-    def test_short_password_and_duplicate_email(self, client):
+    def test_duplicate_email(self, client):
         self.fake_db(client, auth_error='A user with this email address has already been registered')
-        self.assertEqual(self.api.post('/api/usuarios/', json={**self.body, 'password': 'corta'}).status_code, 422)
         response = self.api.post('/api/usuarios/', json=self.body)
         self.assertEqual(response.status_code, 409)
         self.assertIn('Ya existe', response.json()['detail'])
@@ -444,7 +455,7 @@ class ReceptionTests(unittest.TestCase):
     def test_reception_can_sign_in(self, client):
         query = client.return_value.table.return_value.select.return_value.eq.return_value.execute
         query.side_effect = [SimpleNamespace(data=[{'id': 'r', 'nombre': 'Ana', 'rol': 2, 'activo': True}]), SimpleNamespace(data=[{'nombre': 'Recepcion'}])]
-        self.assertEqual(main.profile('r'), {'id': 'r', 'name': 'Ana', 'role': 'recepcion'})
+        self.assertEqual(main.profile('r'), {'id': 'r', 'name': 'Ana', 'role': 'recepcion', 'pendiente': False})
 
     def test_staff_routes_accept_reception_but_not_artists(self):
         self.assertEqual(main.require_staff({'role': 'recepcion'})['role'], 'recepcion')
@@ -473,3 +484,188 @@ class ReceptionTests(unittest.TestCase):
         db.auth.admin.create_user.assert_not_called()
         self.as_role('admin')
         self.assertEqual(len(self.api.get('/api/rol/').json()), 3)
+
+
+class TemporaryPasswordTests(unittest.TestCase):
+    """Cuenta pendiente: contraseña temporal generada por el sistema y activación en el primer inicio de sesión."""
+
+    def setUp(self):
+        self.api = TestClient(main.app)
+        self.addCleanup(main.app.dependency_overrides.clear)
+
+    def test_temporary_password_mixes_letters_and_digits(self):
+        for _ in range(50):
+            clave = main.temporary_password()
+            self.assertEqual(len(clave), 10)
+            self.assertTrue(any(c.isupper() for c in clave) and any(c.islower() for c in clave) and any(c.isdigit() for c in clave))
+            self.assertFalse(set(clave) & set('0O1lI'), 'sin caracteres que se confunden')
+
+    def test_new_password_rules(self):
+        self.assertEqual(main.new_password_error('abc123', 'abc123'), '')
+        self.assertEqual(main.new_password_error('a' * 16, 'a' * 16), '')
+        self.assertIn('entre 6 y 16', main.new_password_error('abc12', 'abc12'))
+        self.assertIn('entre 6 y 16', main.new_password_error('a' * 17, 'a' * 17))
+        self.assertIn('no coinciden', main.new_password_error('abc123', 'abc124'))
+        self.assertIn('espacios', main.new_password_error('      ', '      '))
+
+    @patch('main.client')
+    def test_pending_profile_is_flagged(self, client):
+        query = client.return_value.table.return_value.select.return_value.eq.return_value.execute
+        query.side_effect = [SimpleNamespace(data=[{'id': 'n', 'nombre': 'Nuevo', 'rol': 2, 'activo': True, 'clave_temporal': True}]),
+                             SimpleNamespace(data=[{'nombre': 'Tatuador'}])]
+        self.assertTrue(main.profile('n')['pendiente'])
+
+    @patch('main.client')
+    def test_profile_works_without_migration_023(self, client):
+        query = client.return_value.table.return_value.select.return_value.eq.return_value.execute
+        query.side_effect = [APIError({'code': '42703', 'message': 'column usuarios.clave_temporal does not exist'}),
+                             SimpleNamespace(data=[{'id': 'n', 'nombre': 'Ana', 'rol': 2, 'activo': True}]),
+                             SimpleNamespace(data=[{'nombre': 'Tatuador'}])]
+        self.assertFalse(main.profile('n')['pendiente'])
+
+    def test_pending_account_only_reaches_me_and_activation(self):
+        with self.assertRaises(main.HTTPException) as ctx:
+            main.get_current_user({'id': 'n', 'role': 'tatuador', 'name': 'Nuevo', 'pendiente': True})
+        self.assertEqual(ctx.exception.status_code, 403)
+        self.assertIn('crear tu contraseña', ctx.exception.detail)
+        main.app.dependency_overrides[main.get_session_user] = lambda: {'id': 'n', 'role': 'tatuador', 'name': 'Nuevo', 'pendiente': True}
+        main.app.dependency_overrides[main.token] = lambda: 'jwt'
+        self.assertTrue(self.api.get('/auth/me').json()['pendiente'])
+        self.assertEqual(self.api.get('/api/reservas').status_code, 403)
+
+    @patch('main.log_event')
+    @patch('main.client')
+    @patch('main.set_own_password')
+    def test_activation_sets_the_password_and_clears_the_flag(self, set_password, client, log):
+        main.app.dependency_overrides[main.get_session_user] = lambda: {'id': 'n', 'role': 'tatuador', 'name': 'Nuevo', 'pendiente': True}
+        main.app.dependency_overrides[main.token] = lambda: 'jwt'
+        set_password.return_value = SimpleNamespace(status_code=200, text='{}')
+        self.assertEqual(self.api.post('/auth/activar', json={'password': 'abc12', 'confirmacion': 'abc12'}).status_code, 422)
+        self.assertEqual(self.api.post('/auth/activar', json={'password': 'abc123', 'confirmacion': 'abc124'}).status_code, 422)
+        set_password.assert_not_called()
+        response = self.api.post('/auth/activar', json={'password': 'abc123', 'confirmacion': 'abc123'})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertFalse(response.json()['pendiente'])
+        set_password.assert_called_once_with('jwt', 'abc123')
+        client.return_value.table.return_value.update.assert_called_once_with({'clave_temporal': False})
+        log.assert_called_once()
+
+    @patch('main.client')
+    @patch('main.set_own_password')
+    def test_activation_rejects_reusing_the_temporary_password(self, set_password, client):
+        main.app.dependency_overrides[main.get_session_user] = lambda: {'id': 'n', 'role': 'tatuador', 'name': 'Nuevo', 'pendiente': True}
+        main.app.dependency_overrides[main.token] = lambda: 'jwt'
+        set_password.return_value = SimpleNamespace(status_code=422, text='{"error_code":"same_password"}')
+        response = self.api.post('/auth/activar', json={'password': 'Temp1234', 'confirmacion': 'Temp1234'})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn('distinta a la temporal', response.json()['detail'])
+        client.return_value.table.return_value.update.assert_not_called()
+
+    def test_active_account_cannot_activate_again(self):
+        main.app.dependency_overrides[main.get_session_user] = lambda: {'id': 'a', 'role': 'admin', 'name': 'Admin', 'pendiente': False}
+        main.app.dependency_overrides[main.token] = lambda: 'jwt'
+        self.assertEqual(self.api.post('/auth/activar', json={'password': 'abc123', 'confirmacion': 'abc123'}).status_code, 409)
+
+    def fake_user(self, client, row):
+        db = client.return_value
+
+        def table(name):
+            mock = Mock()
+            if name == 'rol':
+                mock.select.return_value.execute.return_value = SimpleNamespace(data=[{'id': 1, 'nombre': 'Admin'}, {'id': 2, 'nombre': 'Tatuador'}])
+            else:
+                mock.select.return_value.eq.return_value.execute.return_value = SimpleNamespace(data=[row] if row else [])
+            return mock
+        db.table.side_effect = table
+        return db
+
+    @patch('main.log_event')
+    @patch('main.client')
+    def test_staff_can_regenerate_a_pending_password(self, client, log):
+        main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'r', 'role': 'recepcion', 'name': 'Recepción'}
+        db = self.fake_user(client, {'id': 'n', 'nombre': 'Nuevo', 'rol': 2, 'activo': True, 'clave_temporal': True})
+        response = self.api.post('/api/usuarios/00000000-0000-0000-0000-000000000001/clave-temporal')
+        self.assertEqual(response.status_code, 200, response.text)
+        clave = response.json()['claveTemporal']
+        db.auth.admin.update_user_by_id.assert_called_once_with('00000000-0000-0000-0000-000000000001', {'password': clave})
+
+    @patch('main.client')
+    def test_regenerate_rules(self, client):
+        main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'r', 'role': 'recepcion', 'name': 'Recepción'}
+        path = '/api/usuarios/00000000-0000-0000-0000-000000000001/clave-temporal'
+        db = self.fake_user(client, {'id': 'n', 'nombre': 'Ana', 'rol': 2, 'activo': False, 'clave_temporal': False})
+        self.assertEqual(self.api.post(path).status_code, 409, 'acceso desactivado')
+        self.fake_user(client, {'id': 'n', 'nombre': 'Jefa', 'rol': 1, 'activo': True, 'clave_temporal': True})
+        self.assertEqual(self.api.post(path).status_code, 403, 'recepción solo tatuadores')
+        self.fake_user(client, {'id': 'r', 'nombre': 'Yo', 'rol': 2, 'activo': True, 'clave_temporal': False})
+        self.assertEqual(self.api.post(path).status_code, 409, 'no a sí mismo')
+        self.fake_user(client, None)
+        self.assertEqual(self.api.post(path).status_code, 404)
+        db.auth.admin.update_user_by_id.assert_not_called()
+
+    @patch('main.log_event')
+    @patch('main.client')
+    def test_forgotten_password_resets_an_active_account_to_pending(self, client, log):
+        main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'a', 'role': 'admin', 'name': 'Admin'}
+        db = client.return_value
+        usuarios = Mock()
+        usuarios.select.return_value.eq.return_value.execute.return_value = SimpleNamespace(
+            data=[{'id': 'n', 'nombre': 'Ana', 'rol': 2, 'activo': True, 'clave_temporal': False}])
+        rol = Mock()
+        rol.select.return_value.execute.return_value = SimpleNamespace(data=[{'id': 2, 'nombre': 'Tatuador'}])
+        db.table.side_effect = lambda name: usuarios if name == 'usuarios' else rol
+        response = self.api.post('/api/usuarios/00000000-0000-0000-0000-000000000001/clave-temporal')
+        self.assertEqual(response.status_code, 200, response.text)
+        usuarios.update.assert_called_once_with({'clave_temporal': True})
+        db.auth.admin.update_user_by_id.assert_called_once_with('00000000-0000-0000-0000-000000000001', {'password': response.json()['claveTemporal']})
+        self.assertIn('deberá crear una contraseña nueva', response.json()['message'])
+
+
+class SessionCacheTests(unittest.TestCase):
+    """Sesiones verificadas recordadas unos segundos; los cambios de usuarios las invalidan."""
+
+    def setUp(self):
+        main.forget_sessions()
+        self.addCleanup(main.forget_sessions)
+        self.addCleanup(main.app.dependency_overrides.clear)
+
+    @patch('main.profile', return_value={'id': 'u', 'name': 'Ana', 'role': 'tatuador', 'pendiente': False})
+    @patch('main.client')
+    def test_second_request_skips_supabase(self, client, profile):
+        client.return_value.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id='u'))
+        self.assertEqual(main.get_session_user('tok')['name'], 'Ana')
+        self.assertEqual(main.get_session_user('tok')['name'], 'Ana')
+        self.assertEqual(client.return_value.auth.get_user.call_count, 1)
+        self.assertEqual(profile.call_count, 1)
+        main.get_session_user('otro')
+        self.assertEqual(profile.call_count, 2, 'cada token se verifica por separado')
+
+    @patch('main.profile', return_value={'id': 'u', 'name': 'Ana', 'role': 'tatuador', 'pendiente': False})
+    @patch('main.client')
+    def test_cache_expires(self, client, profile):
+        client.return_value.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id='u'))
+        with patch('main.time_module.monotonic', return_value=100.0):
+            main.get_session_user('tok')
+        with patch('main.time_module.monotonic', return_value=100.0 + main.SESSION_CACHE_SECONDS + 1):
+            main.get_session_user('tok')
+        self.assertEqual(profile.call_count, 2)
+
+    @patch('main.client')
+    def test_invalid_token_is_not_remembered(self, client):
+        client.return_value.auth.get_user.side_effect = ValueError('bad')
+        for _ in range(2):
+            with self.assertRaises(main.HTTPException):
+                main.get_session_user('malo')
+        self.assertEqual(client.return_value.auth.get_user.call_count, 2)
+
+    @patch('main.profile', return_value={'id': 'u', 'name': 'Ana', 'role': 'tatuador', 'pendiente': False})
+    @patch('main.client')
+    def test_user_changes_clear_the_cache(self, client, profile):
+        client.return_value.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id='u'))
+        main.get_session_user('tok')
+        api = TestClient(main.app)
+        api.get('/health')
+        self.assertTrue(main._session_cache, 'un GET no borra nada')
+        main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'a', 'role': 'admin', 'name': 'A'}
+        api.patch('/api/usuarios/00000000-0000-0000-0000-000000000001/actividad', json={'activo': False})
+        self.assertEqual(main._session_cache, {})

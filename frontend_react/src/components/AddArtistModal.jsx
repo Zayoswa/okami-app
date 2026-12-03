@@ -4,17 +4,18 @@ import useModalDialog from "../hooks/useModalDialog";
 import Notice from "./Notice";
 import { formatRut, normalizeRut, rutValidationError, typedRut } from "../utils/rut";
 
-// Ventana para registrar una cuenta (POST /api/usuarios/). Si el correo ya tiene cuenta, el backend responde 409
-// "Ya existe una cuenta con ese correo." y el error se muestra aquí, sin cerrar la ventana ni perder lo escrito.
+// Ventana para registrar una cuenta (POST /api/usuarios/). Quien registra no elige la contraseña: el servidor genera
+// una temporal y la cuenta queda pendiente hasta que la persona entra y crea la suya (6 a 16 caracteres).
+// Si el correo ya tiene cuenta, el backend responde 409 y el error se muestra aquí, sin cerrar ni perder lo escrito.
 //   title              título de la ventana ("Agregar usuario" para el admin)
 //   roles, modalities  catálogos para los selectores (solo los roles que quien registra puede crear)
-//   onCreated(message) se registró: el padre recarga el listado y cierra la ventana
+//   onCreated(message, credential) se registró: el padre recarga el listado, cierra la ventana y muestra
+//                      la contraseña temporal (credential: { nombre, email, claveTemporal })
 //   onClose()          cancelar (también con Escape o la ×)
 export default function AddArtistModal({ title = "Agregar tatuador", roles, modalities, onCreated, onClose }) {
   const dialogRef = useModalDialog();
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const tatuadorRol = roles.find(r => r.nombre.trim().toLowerCase() === "tatuador");
   const [rol, setRol] = useState(tatuadorRol ? String(tatuadorRol.id) : "");
   const [modalidad, setModalidad] = useState("");
@@ -26,7 +27,6 @@ export default function AddArtistModal({ title = "Agregar tatuador", roles, moda
   // La modalidad (tipo de arriendo) solo aplica a tatuadores; para otros roles el backend la ignora.
   const rolElegido = roles.find(r => String(r.id) === String(rol));
   const pideModalidad = !rolElegido || rolElegido.nombre.trim().toLowerCase() === "tatuador";
-  const passwordShort = password.length > 0 && password.length < 12;
   const rutStatus = rut.trim() ? rutValidationError(rut) : null;
 
   function close() {
@@ -47,14 +47,13 @@ export default function AddArtistModal({ title = "Agregar tatuador", roles, moda
         body: JSON.stringify({
           nombre: nombre.trim(),
           email: email.trim(),
-          password,
           rol: Number(rol),
           modalidad: pideModalidad && modalidad ? Number(modalidad) : null,
           rut: pideModalidad ? normalizeRut(rut) : null,
           activo: true,
         }),
       });
-      onCreated(data.message);
+      onCreated(data.message, { nombre: nombre.trim().replace(/\s+/g, " "), email: email.trim().toLowerCase(), claveTemporal: data.claveTemporal });
     } catch (cause) {
       setError(cause.message);
       setBusy(false);
@@ -68,22 +67,17 @@ export default function AddArtistModal({ title = "Agregar tatuador", roles, moda
         <h2 id="add-artist-title">{title}</h2>
         <button type="button" className="reservation-modal-close" onClick={close} aria-label="Cerrar">×</button>
       </div>
-      <p className="reservation-modal-description">La persona entra a la app con este correo y contraseña.</p>
+      <p className="reservation-modal-description">
+        Se genera una contraseña temporal. La cuenta queda pendiente hasta que la persona entre con ella y cree la suya.
+      </p>
 
       <form className="artists-form" onSubmit={submit}>
         {error && <Notice tone="danger">{error}</Notice>}
-        <label>Nombre
-          <input required autoFocus maxLength={120} value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Nombre y apellido" />
+        <label>Nombre y apellido
+          <input required autoFocus maxLength={60} value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Nombre y apellido" />
         </label>
         <label>Correo
           <input required type="email" maxLength={254} value={email} onChange={e => { setEmail(e.target.value); setError(""); }} placeholder="nombre@correo.cl" />
-        </label>
-        <label>Contraseña
-          <input required minLength={12} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password"
-            className={passwordShort ? "input-invalid" : password ? "input-valid" : ""} aria-describedby="artists-password-hint" />
-          <small id="artists-password-hint" className={passwordShort ? "hint-error" : password ? "hint-ok" : ""}>
-            {passwordShort ? `Faltan ${12 - password.length} caracteres` : password ? "✓ Largo suficiente" : "Mínimo 12 caracteres"}
-          </small>
         </label>
         <div className="artists-form-row">
           <label>Rol
@@ -113,7 +107,7 @@ export default function AddArtistModal({ title = "Agregar tatuador", roles, moda
         )}
         <div className="reservation-modal-actions">
           <button type="button" className="reservation-button reservation-button-secondary" onClick={close} disabled={busy}>Cancelar</button>
-          <button type="submit" className="reservation-button" disabled={busy}>{busy ? "Registrando…" : "Agregar"}</button>
+          <button type="submit" className="reservation-button" disabled={busy}>{busy ? "Registrando…" : "Crear cuenta"}</button>
         </div>
       </form>
     </dialog>

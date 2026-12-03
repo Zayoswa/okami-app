@@ -1,18 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { maxTitulares, puestoBlockReason, puestoNumber, puestoOccupancy, titularPuesto } from "../src/utils/puestos.js";
-
-test("obtiene el número al final del nombre del puesto", () => {
-  assert.equal(puestoNumber("Puesto 1"), "1");
-  assert.equal(puestoNumber("Puesto 12"), "12");
-  assert.equal(puestoNumber("puesto 4 "), "4");
-});
-
-test("sin número al final no muestra nada", () => {
-  assert.equal(puestoNumber("Camilla VIP"), "");
-  assert.equal(puestoNumber(""), "");
-  assert.equal(puestoNumber(undefined), "");
-});
+import { maxTitulares, puestoBlockReason, puestoOccupancy, titularPuesto } from "../src/utils/puestos.js";
 
 const hoy = "2026-11-06";
 const sesion = (id, puestoId, horaInicio, horaFin, estado = "Programada", fecha = hoy) =>

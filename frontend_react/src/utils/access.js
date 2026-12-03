@@ -17,7 +17,7 @@ export function canManageReservation(user, reserva) {
 }
 
 // Nombre del rol para mostrar (la base guarda "admin", "recepcion" y "tatuador").
-export const ROLE_LABELS = { admin: "Administrador", recepcion: "Recepción", tatuador: "Tatuador" };
+const ROLE_LABELS = { admin: "Administrador", recepcion: "Recepción", tatuador: "Tatuador" };
 
 export function roleLabel(role) {
   return ROLE_LABELS[role] ?? "";

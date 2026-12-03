@@ -28,6 +28,17 @@
   display: flex;
   gap: 8px;
 }
+/* "Hoy": se pone dorado al apretarlo y vuelve suave a blanco */
+.calendar-navigation .reservation-button {
+  transition: background-color 0.4s ease, border-color 0.4s ease, color 0.4s ease;
+}
+
+.calendar-navigation .reservation-button.is-flash {
+  border-color: var(--color-gold);
+  background: var(--color-warning-bg);
+  color: var(--color-gold-text);
+  transition: none;
+}
 .calendar-scroll {
   overflow-x: auto;
 }

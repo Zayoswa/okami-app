@@ -1,10 +1,3 @@
-// Devuelve el número de un puesto a partir de su nombre ("Puesto 3" → "3").
-// Si el nombre no tiene número, devuelve "" y la tarjeta no muestra el número de fondo.
-export function puestoNumber(nombre) {
-  const match = String(nombre ?? "").match(/(\d+)\s*$/);
-  return match ? match[1] : "";
-}
-
 // Una sesión sigue "en juego" si no se canceló ni se completó.
 function isOpen(sesion) {
   return sesion.estado !== "Cancelada" && sesion.estado !== "Completada";
@@ -42,7 +35,7 @@ export function titularPuesto(puestos, tatuadorId) {
   return puestos.find((puesto) => (puesto.titulares ?? []).some((titular) => String(titular.id) === String(tatuadorId))) ?? null;
 }
 
-export function isTitular(puesto, tatuadorId) {
+function isTitular(puesto, tatuadorId) {
   return Boolean(tatuadorId) && (puesto?.titulares ?? []).some((titular) => String(titular.id) === String(tatuadorId));
 }
 

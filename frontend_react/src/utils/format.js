@@ -39,7 +39,3 @@ export function formatPriceCompact(value) {
   if (Math.abs(value) >= 1_000) return "$" + Math.round(value / 1_000) + " mil";
   return formatPrice(value);
 }
-
-// "2026-11-02" → "2 nov"
-const dayShortMonth = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short", timeZone: "UTC" });
-export const formatDayMonth = (fecha) => dayShortMonth.format(atNoon(fecha)).replace(".", "");

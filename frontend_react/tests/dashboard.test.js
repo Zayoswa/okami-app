@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  artistLeaderboard, artistRanking, averageTicket, hoursByPuesto, percentChange, revenueByWeek, sessionShare, sessionsToClose,
-  statusCounts, upcomingSessions, weekStart, weekSummary,
+  artistLeaderboard, artistRanking, averageTicket, hoursByPuesto, percentChange, sessionShare, sessionsToClose,
+  statusCounts, upcomingSessions, weekSummary,
 } from "../src/utils/dashboard.js";
 import { flattenSessions } from "../src/utils/sessions.js";
 
@@ -38,11 +38,6 @@ test("el leaderboard suma completadas y agendadas del período, sin las cancelad
   assert.equal(artistLeaderboard([...rows, beto], "2026-11-01", "2026-11-30", 1).length, 1);
 });
 
-test("la semana empieza el lunes", () => {
-  assert.equal(weekStart("2026-11-08"), "2026-11-02");
-  assert.equal(weekStart("2026-11-02"), "2026-11-02");
-});
-
 test("el precio se reparte entre las sesiones no canceladas", () => {
   assert.equal(sessionShare(rows[0]), 100000);
   assert.equal(sessionShare(rows[1]), 100000, "la sesión cancelada no cuenta");
@@ -54,12 +49,6 @@ test("el resumen semanal separa ganancias (completadas) de lo que falta por cobr
     desde: "2026-11-02", hasta: "2026-11-08",
     ganancias: 200000, porCobrar: 100000, completadas: 2, programadas: 1, canceladas: 2,
   });
-});
-
-test("las ganancias por semana terminan en la semana pedida", () => {
-  const weeks = revenueByWeek(rows, "2026-11-02", 3);
-  assert.deepEqual(weeks.map(({ inicio, ganancias }) => [inicio, ganancias]),
-    [["2026-10-19", 0], ["2026-10-26", 80000], ["2026-11-02", 200000]]);
 });
 
 test("las reservas se cuentan por su estado resumido", () => {

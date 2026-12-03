@@ -4,12 +4,8 @@ import okamiLogo from "../assets/okami.svg";
 import { signIn } from "../services/authService";
 import { homeForUser } from "../utils/access";
 import "./Login.css";
-
-
-
 import Notice from "../components/Notice";
 import PasswordInput from "../components/PasswordInput";
-
 
 export default function Login({ setUser }) {
     const navigate = useNavigate();
@@ -78,6 +74,17 @@ export default function Login({ setUser }) {
             )}
 
             </form>
+
+            {/* Sin correo de recuperación: la contraseña temporal nueva la genera administración desde Usuarios. */}
+            <div className="login-forgot">
+                <span>¿Olvidaste tu contraseña?</span>
+                <span className="login-help">
+                    <button type="button" className="login-help-icon" aria-label="Ayuda: olvidé mi contraseña" aria-describedby="login-forgot-tip">?</button>
+                    <span id="login-forgot-tip" role="tooltip" className="login-help-tip">
+                        Si olvidaste tu contraseña, contacta a administración para que te genere una contraseña temporal nueva.
+                    </span>
+                </span>
+            </div>
 
         </section>
         </main>

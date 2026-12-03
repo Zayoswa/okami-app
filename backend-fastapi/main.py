@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import threading
 import time as time_module
 from concurrent.futures import ThreadPoolExecutor
@@ -66,6 +67,9 @@ DOC_PATHS = ("/docs", "/redoc", "/openapi.json")
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
+    # Un cambio de usuarios, login, logout o activación invalida las sesiones recordadas (ver get_session_user).
+    if request.method != "GET" and request.url.path.startswith(("/api/usuarios", "/auth/")):
+        forget_sessions()
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
     if not request.url.path.startswith(DOC_PATHS):
@@ -96,21 +100,40 @@ def _recent_failures(key, now):
     return attempts
 
 
+# Desde cuántos intentos restantes se le avisa al usuario (tras el 3.er fallo: "te quedan 2 intentos").
+LOGIN_WARN_REMAINING = 2
+
+
+def _blocked(attempts, now):
+    wait = int(LOGIN_WINDOW_SECONDS - (now - attempts[0])) + 1
+    minutes = max(1, -(-wait // 60))
+    return HTTPException(429, f"Demasiados intentos fallidos. Espera {minutes} minuto{'s' if minutes != 1 else ''} e intenta nuevamente.",
+                         headers={"Retry-After": str(wait)})
+
+
 def check_login_allowed(key):
     now = time_module.monotonic()
     with _login_lock:
         attempts = _recent_failures(key, now)
         if len(attempts) >= LOGIN_MAX_FAILURES:
-            wait = int(LOGIN_WINDOW_SECONDS - (now - attempts[0])) + 1
-            minutes = max(1, -(-wait // 60))
-            raise HTTPException(429, f"Demasiados intentos fallidos. Espera {minutes} minuto{'s' if minutes != 1 else ''} e intenta nuevamente.",
-                                headers={"Retry-After": str(wait)})
+            raise _blocked(attempts, now)
 
 
 def record_login_failure(key):
+    """Suma un fallo y devuelve el error para responder: avisa los intentos que quedan o el bloqueo."""
     now = time_module.monotonic()
     with _login_lock:
-        _login_failures[key] = [*_recent_failures(key, now), now]
+        attempts = [*_recent_failures(key, now), now]
+        _login_failures[key] = attempts
+    remaining = LOGIN_MAX_FAILURES - len(attempts)
+    if remaining <= 0:
+        return _blocked(attempts, now)
+    message = "Correo o contraseña incorrectos."
+    if remaining <= LOGIN_WARN_REMAINING:
+        minutes = LOGIN_WINDOW_SECONDS // 60
+        message += (f" Te {'queda' if remaining == 1 else 'quedan'} {remaining} intento{'' if remaining == 1 else 's'}"
+                    f" antes de que el ingreso se bloquee por {minutes} minutos.")
+    return HTTPException(401, message)
 
 
 def reset_login_failures(key):
@@ -163,7 +186,10 @@ STAFF = ("admin", "recepcion")
 def profile(user_id):
     try:
         db = client(admin=True)
-        rows = db.table("usuarios").select("id,nombre,rol,activo").eq("id", str(user_id)).execute().data
+        try:
+            rows = db.table("usuarios").select("id,nombre,rol,activo,clave_temporal").eq("id", str(user_id)).execute().data
+        except APIError:  # sin la migración 023 ninguna cuenta queda pendiente
+            rows = db.table("usuarios").select("id,nombre,rol,activo").eq("id", str(user_id)).execute().data
         if not rows:
             raise HTTPException(403, "La cuenta existe en Auth, pero no tiene un perfil en usuarios. Contacta al administrador.")
         if not rows[0]["activo"]:
@@ -173,7 +199,8 @@ def profile(user_id):
         role = roles[0]["nombre"].strip().lower() if roles else ""
         if role not in ROLES:
             raise HTTPException(403, "El usuario no tiene un rol autorizado.")
-        return {"id": row["id"], "name": row["nombre"], "role": role}
+        # pendiente: entró con la contraseña temporal y todavía no crea la suya (migración 023).
+        return {"id": row["id"], "name": row["nombre"], "role": role, "pendiente": bool(row.get("clave_temporal"))}
     except HTTPException:
         raise
     except Exception as exc:
@@ -186,7 +213,27 @@ def token(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     return credentials.credentials
 
 
-def get_current_user(jwt: str = Depends(token)):
+# Sesiones ya verificadas: validar el token con Supabase Auth y leer el perfil son tres consultas de red por
+# petición, y cada página hace varias a la vez. Se recuerdan unos segundos; cualquier cambio de usuarios, login,
+# logout o activación borra todo (en el middleware security_headers), así que esos cambios rigen al instante.
+SESSION_CACHE_SECONDS = 30
+_session_cache = {}
+_session_lock = threading.Lock()
+
+
+def forget_sessions():
+    with _session_lock:
+        _session_cache.clear()
+
+
+# Sesión válida, aunque la cuenta siga pendiente: solo para /auth/me y /auth/activar.
+def get_session_user(jwt: str = Depends(token)):
+    key = hashlib.sha256(jwt.encode()).hexdigest()
+    now = time_module.monotonic()
+    with _session_lock:
+        cached = _session_cache.get(key)
+    if cached and cached[0] > now:
+        return dict(cached[1])
     try:
         result = client().auth.get_user(jwt)
         if not result or not result.user:
@@ -195,7 +242,22 @@ def get_current_user(jwt: str = Depends(token)):
         raise
     except Exception as exc:
         raise HTTPException(401, "La sesión expiró o no es válida.") from exc
-    return profile(result.user.id)
+    user = profile(result.user.id)
+    with _session_lock:
+        if len(_session_cache) >= 500:
+            _session_cache.clear()
+        _session_cache[key] = (now + SESSION_CACHE_SECONDS, user)
+    return dict(user)
+
+
+PENDING_ACCOUNT = "Antes de usar la app debes crear tu contraseña."
+
+
+# Usuario con acceso a la app: una cuenta pendiente (contraseña temporal) no pasa de aquí.
+def get_current_user(user=Depends(get_session_user)):
+    if user.get("pendiente"):
+        raise HTTPException(403, PENDING_ACCOUNT)
+    return user
 
 
 def require_admin(user=Depends(get_current_user)):
@@ -215,12 +277,11 @@ class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=1024)
 
-# Registro manual (sin correo de invitación, mientras no haya un servidor SMTP).
-# Registro manual (sin correo de invitación, mientras no haya un servidor SMTP).
+# Registro manual (sin correo de invitación, mientras no haya un servidor SMTP). La contraseña no la elige quien
+# registra: el sistema genera una temporal y la persona crea la suya en su primer inicio de sesión (migración 023).
 class CreateUser(BaseModel):
     nombre: str = Field(min_length=1, max_length=120)
     email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=254)
-    password: str = Field(min_length=12, max_length=128)
     rol: int = Field(gt=0)
     # Solo los tatuadores tienen modalidad (define su arriendo); para un admin se ignora.
     modalidad: int | None = Field(default=None, gt=0)
@@ -252,6 +313,37 @@ class SessionRequest(BaseModel):
 
 class PasswordRequest(BaseModel):
     password: str = Field(min_length=12, max_length=128)
+
+
+# Contraseña propia que crea una cuenta pendiente en su primer inicio de sesión.
+PASSWORD_MIN, PASSWORD_MAX = 6, 16
+
+
+class ActivateRequest(BaseModel):
+    password: str = Field(max_length=128)
+    confirmacion: str = Field(max_length=128)
+
+
+def new_password_error(password, confirmacion):
+    if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        return f"La contraseña debe tener entre {PASSWORD_MIN} y {PASSWORD_MAX} caracteres."
+    if not password.strip():
+        return "La contraseña no puede ser solo espacios."
+    if password != confirmacion:
+        return "Las contraseñas no coinciden."
+    return ""
+
+
+# Sin letras ni números que se confundan al dictarla o copiarla a mano (0/O, 1/l/I).
+TEMP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+
+
+def temporary_password(length=10):
+    """Contraseña temporal aleatoria con mayúscula, minúscula y número."""
+    while True:
+        value = "".join(secrets.choice(TEMP_ALPHABET) for _ in range(length))
+        if any(c.isupper() for c in value) and any(c.islower() for c in value) and any(c.isdigit() for c in value):
+            return value
 
 
 class InviteRequest(BaseModel):
@@ -328,8 +420,7 @@ def login(data: LoginRequest, request: Request):
     except httpx.RequestError as exc:
         raise HTTPException(503, "No se pudo conectar con Supabase. Intenta nuevamente.") from exc
     except Exception as exc:
-        record_login_failure(key)
-        raise HTTPException(401, "Correo o contraseña incorrectos.") from exc
+        raise record_login_failure(key) from exc
     response = session_response(result)
     reset_login_failures(key)
     return response
@@ -347,7 +438,7 @@ def refresh(data: SessionRequest):
 
 
 @app.get("/auth/me")
-def me(user=Depends(get_current_user)):
+def me(user=Depends(get_session_user)):
     return user
 
 
@@ -362,18 +453,46 @@ def logout(jwt: str = Depends(token)):
     return {"ok": True}
 
 
-@app.post("/auth/password")
-def password(data: PasswordRequest, jwt: str = Depends(token), user=Depends(get_current_user)):
-    # Actualización con el JWT del propio usuario, no con privilegios administrativos.
+def set_own_password(jwt, new_password):
+    """Cambia la contraseña con el JWT del propio usuario, no con privilegios administrativos."""
     try:
-        response = httpx.put(os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/user",
+        return httpx.put(os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/user",
             headers={"apikey": os.environ["SUPABASE_PUBLISHABLE_KEY"], "Authorization": "Bearer " + jwt},
-            json={"password": data.password}, timeout=20)
-        if response.status_code >= 400:
-            raise HTTPException(400, "No se pudo establecer la contraseña. Revisa su complejidad o solicita una nueva invitación.")
+            json={"password": new_password}, timeout=20)
     except httpx.RequestError as exc:
         raise HTTPException(502, "No se pudo contactar con el servicio de autenticación.") from exc
+
+
+@app.post("/auth/password")
+def password(data: PasswordRequest, jwt: str = Depends(token), user=Depends(get_current_user)):
+    response = set_own_password(jwt, data.password)
+    if response.status_code >= 400:
+        raise HTTPException(400, "No se pudo establecer la contraseña. Revisa su complejidad o solicita una nueva invitación.")
     return {"ok": True}
+
+
+# Primer inicio de sesión de una cuenta pendiente: crea su contraseña (6 a 16 caracteres, escrita dos veces)
+# y recién ahí la cuenta queda activa con su rol.
+@app.post("/auth/activar")
+def activate_account(data: ActivateRequest, jwt: str = Depends(token), user=Depends(get_session_user)):
+    if not user.get("pendiente"):
+        raise HTTPException(409, "Tu cuenta ya tiene su contraseña creada.")
+    error = new_password_error(data.password, data.confirmacion)
+    if error:
+        raise HTTPException(422, error)
+    response = set_own_password(jwt, data.password)
+    if response.status_code >= 400:
+        detalle = response.text.lower()
+        if "same_password" in detalle or "different" in detalle:
+            raise HTTPException(422, "La nueva contraseña debe ser distinta a la temporal.")
+        raise HTTPException(422, "No se pudo crear la contraseña. Prueba con otra.")
+    try:
+        client(admin=True).table("usuarios").update({"clave_temporal": False}).eq("id", str(user["id"])).execute()
+    except Exception as exc:
+        raise HTTPException(503, "Tu contraseña quedó guardada, pero no se pudo activar la cuenta. "
+                                 "Vuelve a iniciar sesión con tu nueva contraseña.") from exc
+    log_event(user, "tatuador", "activacion", f"{user['name']} creó su contraseña y activó su cuenta.", user["id"])
+    return {**user, "pendiente": False}
 
 
 @app.get("/api/usuarios/")
@@ -381,8 +500,8 @@ def users(admin=Depends(require_staff)):
     try:
         db = client(admin=True)
         try:
-            rows = db.table("usuarios").select("id,nombre,rol,modalidad,activo,creado_en,rut").order("nombre").execute().data
-        except Exception:  # noqa: BLE001 - sin la migración 022 se listan igual, sin RUT
+            rows = db.table("usuarios").select("id,nombre,rol,modalidad,activo,creado_en,rut,clave_temporal").order("nombre").execute().data
+        except Exception:  # noqa: BLE001 - sin las migraciones 022/023 se listan igual, sin RUT ni estado pendiente
             rows = db.table("usuarios").select("id,nombre,rol,modalidad,activo,creado_en").order("nombre").execute().data
         roles = {r["id"]: r["nombre"].strip().lower() for r in db.table("rol").select("id,nombre").execute().data}
         return [{**r, "role": roles.get(r["rol"], "")} for r in rows]
@@ -1356,8 +1475,9 @@ def activity_log(
     return {'registros': rows[:limite], 'hayMas': len(rows) > limite}
 
 # ---------- Registro manual de usuarios ----------
-# Crea la cuenta en Auth con el correo ya confirmado, para que pueda entrar de inmediato con esa contraseña,
-# y deja su perfil en usuarios con el nombre, rol y modalidad elegidos.
+# Crea la cuenta en Auth con el correo ya confirmado y una contraseña temporal generada aquí, y deja su perfil en
+# usuarios con el nombre, rol y modalidad elegidos, pendiente (clave_temporal) hasta que cree su propia contraseña.
+# La contraseña temporal se devuelve una sola vez, para entregársela a la persona.
 # Funciona con o sin el trigger okami_nuevo_usuario (migración 001): si el trigger ya creó el perfil, se actualiza;
 # si no existe, se inserta. Si el perfil falla, se borra la cuenta de Auth para no dejarla a medias.
 @app.post("/api/usuarios/", status_code=201)
@@ -1387,10 +1507,11 @@ def user_create(new_user: CreateUser, admin=Depends(require_staff)):
         rut, error = artist_rut(new_user.rut)
         if error:
             raise HTTPException(422, error)
+    clave = temporary_password()
     try:
         auth_result = db.auth.admin.create_user({
             "email": email,
-            "password": new_user.password,
+            "password": clave,
             "email_confirm": True,
             "user_metadata": {"nombre": nombre, "modalidad": modalidad},
         })
@@ -1398,12 +1519,11 @@ def user_create(new_user: CreateUser, admin=Depends(require_staff)):
         text = str(exc).lower()
         if "already" in text or "registered" in text or "exists" in text:
             raise HTTPException(409, "Ya existe una cuenta con ese correo.") from exc
-        if "password" in text:
-            raise HTTPException(422, "La contraseña no cumple los requisitos de seguridad.") from exc
-        raise HTTPException(400, "No se pudo crear la cuenta. Revisa el correo y la contraseña.") from exc
+        raise HTTPException(400, "No se pudo crear la cuenta. Revisa el correo.") from exc
     user_id = str(auth_result.user.id)
     try:
-        perfil = {"nombre": nombre, "rol": new_user.rol, "modalidad": modalidad, "activo": True, **({"rut": rut} if rut else {})}
+        perfil = {"nombre": nombre, "rol": new_user.rol, "modalidad": modalidad, "activo": True, "clave_temporal": True,
+                  **({"rut": rut} if rut else {})}
         updated = db.table("usuarios").update(perfil).eq("id", user_id).execute().data
         if not updated:
             db.table("usuarios").insert({"id": user_id, **perfil}).execute()
@@ -1414,11 +1534,48 @@ def user_create(new_user: CreateUser, admin=Depends(require_staff)):
             pass
         if is_duplicate(exc):
             raise HTTPException(409, DUPLICATE_RUT + " No se guardó nada.") from exc
+        if "clave_temporal" in str(exc):
+            raise HTTPException(503, "Falta la migración 023 (contraseña temporal) en Supabase. No se guardó nada.") from exc
         raise HTTPException(503, "No se pudo crear el perfil del usuario. No se guardó nada; intenta nuevamente.") from exc
     log_event(admin, "tatuador", "registro",
               f"Registró a {nombre} ({email}) como {ROLE_LABELS[rol]}" + (f" con modalidad {modalidades.get(modalidad)}." if modalidad else "."), user_id)
-    return {"message": f"{nombre} quedó registrado como {ROLE_LABELS[rol]}. Ya puede iniciar sesión con su correo y contraseña.",
-            "id": user_id, "rol": new_user.rol, "modalidad": modalidad}
+    return {"message": f"{nombre} quedó registrado como {ROLE_LABELS[rol]}, pendiente de activación: "
+                       "en su primer inicio de sesión creará su propia contraseña.",
+            "id": user_id, "rol": new_user.rol, "modalidad": modalidad, "claveTemporal": clave}
+
+
+# Nueva contraseña temporal: para una cuenta pendiente que perdió la primera, o para alguien que olvidó su
+# contraseña (no hay correo de recuperación). La cuenta vuelve a quedar pendiente hasta que cree una nueva.
+@app.post("/api/usuarios/{user_id}/clave-temporal")
+def new_temporary_password(user_id: UUID, admin=Depends(require_staff)):
+    db = client(admin=True)
+    try:
+        rows = db.table("usuarios").select("id,nombre,rol,activo,clave_temporal").eq("id", str(user_id)).execute().data
+        roles = {r["id"]: r["nombre"].strip().lower() for r in db.table("rol").select("id,nombre").execute().data}
+    except Exception as exc:
+        raise HTTPException(503, "No se pudo consultar el usuario. Comprueba la migración 023 en Supabase.") from exc
+    if not rows:
+        raise HTTPException(404, "Usuario no encontrado.")
+    row = rows[0]
+    if admin["role"] != "admin" and roles.get(row["rol"]) != "tatuador":
+        raise HTTPException(403, "Recepción solo gestiona las cuentas de los tatuadores.")
+    if str(row["id"]) == str(admin["id"]):
+        raise HTTPException(409, "No puedes restablecer tu propia contraseña desde aquí.")
+    if not row.get("activo"):
+        raise HTTPException(409, f"{row['nombre']} tiene el acceso desactivado. Actívalo primero.")
+    era_pendiente = bool(row.get("clave_temporal"))
+    clave = temporary_password()
+    try:
+        # Primero se marca pendiente: si falla el cambio en Auth, a lo más se le pide crear una contraseña nueva.
+        if not era_pendiente:
+            db.table("usuarios").update({"clave_temporal": True}).eq("id", str(user_id)).execute()
+        db.auth.admin.update_user_by_id(str(user_id), {"password": clave})
+    except Exception as exc:
+        raise HTTPException(502, "No se pudo generar la nueva contraseña temporal. Intenta nuevamente.") from exc
+    log_event(admin, "tatuador", "clave_temporal",
+              f"{'Generó una nueva contraseña temporal' if era_pendiente else 'Restableció la contraseña'} de {row['nombre']}.", str(user_id))
+    return {"message": f"Nueva contraseña temporal para {row['nombre']}. La anterior ya no sirve"
+                       + ("." if era_pendiente else ": al entrar deberá crear una contraseña nueva."), "claveTemporal": clave}
 
 
 # ---------- Consentimiento informado (migración 018) ----------

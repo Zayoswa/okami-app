@@ -8,16 +8,11 @@
 //   Sus sesiones Programadas o Canceladas no cuentan en nada.
 // Las fechas son "YYYY-MM-DD" en hora de Santiago, igual que en el resto de la app.
 
-import { shiftDate, weekDays } from "./calendar.js";
+import { shiftDate } from "./calendar.js";
 import { shiftMonth } from "./arriendos.js";
 import { reservationStatus } from "./sessions.js";
 
-export const STATUS_ORDER = ["Completada", "Programada", "Cancelada"];
-
-// Lunes de la semana que contiene la fecha.
-export function weekStart(fecha) {
-  return weekDays(fecha)[0].fecha;
-}
+const STATUS_ORDER = ["Completada", "Programada", "Cancelada"];
 
 // Ingreso que corresponde a cada sesión no cancelada de la reserva (0 si está toda cancelada).
 export function sessionShare(reserva) {
@@ -90,15 +85,6 @@ export function rentByModality(filas) {
     groups.set(key, group);
   }
   return [...groups.values()].sort((a, b) => b.cargo - a.cargo || a.modalidad.localeCompare(b.modalidad, "es"));
-}
-
-// Ganancias de las últimas `weeks` semanas, terminando en la semana de `lunes`.
-export function revenueByWeek(reservas, lunes, weeks = 12) {
-  return Array.from({ length: weeks }, (_, index) => {
-    const inicio = shiftDate(lunes, (index - weeks + 1) * 7);
-    const { ganancias, porCobrar } = weekSummary(reservas, inicio);
-    return { inicio, ganancias, porCobrar };
-  });
 }
 
 // Cantidad de reservas según su estado resumido, en el orden de STATUS_ORDER.
