@@ -205,6 +205,54 @@
   padding: 14px 20px;
 }
 
+/* Reserva recién creada: destacada en dorado para encontrarla de inmediato */
+.reservas-table tbody tr.is-new td {
+  background: var(--color-warning-bg);
+}
+
+.reservas-table tbody tr.is-new td:first-child {
+  box-shadow: inset 4px 0 0 var(--color-gold);
+}
+
+/* Línea de resultados con el selector de orden a la derecha */
+.reservas-results-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+
+.reservas-results-bar .reservas-results {
+  margin: 0;
+}
+
+.reservas-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.reservas-order select {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.reservas-order select:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 1px;
+}
+
 .reservas-results {
   margin: 0 0 8px;
   font-size: 12px;
@@ -570,5 +618,19 @@
 
   .reservas-puestos-link {
     margin-left: 0;
+  }
+}
+
+/* Celular: la tarjeta recién creada completa va destacada */
+@media (max-width: 760px) {
+  .reservas-table tbody tr.is-new {
+    border-color: var(--color-gold);
+    background: var(--color-warning-bg);
+  }
+
+  .reservas-table tbody tr.is-new td,
+  .reservas-table tbody tr.is-new td:first-child {
+    background: transparent;
+    box-shadow: none;
   }
 }

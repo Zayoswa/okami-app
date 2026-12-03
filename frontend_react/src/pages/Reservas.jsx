@@ -16,11 +16,20 @@ import { timeInSantiago, todayInSantiago } from "../utils/calendar";
 import { CONSENT_FILTERS, emptyReservationFilters, filterReservationList, reservationArtists } from "../utils/filterReservations";
 import { formatDate, formatPrice } from "../utils/format";
 import { puestoOccupancy } from "../utils/puestos";
-import { RESERVATION_TABS, matchesTab, sessionsToClose, tabCounts } from "../utils/reservationTabs";
+import { RESERVATION_ORDERS, RESERVATION_TABS, matchesTab, sessionsToClose, sortReservations, tabCounts } from "../utils/reservationTabs";
 import { completedSessions, isArchived, keySession } from "../utils/sessions";
 import "./Reservas.css";
 
 const pageSize = 10;
+const RECENT_KEY = "okami.reservas.recientes";
+
+function readRecent() {
+  try { return JSON.parse(sessionStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
+}
+
+function saveRecent(ids) {
+  try { sessionStorage.setItem(RECENT_KEY, JSON.stringify(ids)); } catch { /* sin almacenamiento: solo dura en pantalla */ }
+}
 
 // Reservas (admin y recepción, todas) y Mis reservas (tatuador, personal = true). En una sola página:
 // - Filtros (búsqueda, fecha y puesto) que valen para todo lo de abajo.
@@ -46,6 +55,11 @@ export default function Reservas({ user, personal = false }) {
   const [filters, setFilters] = useState(emptyReservationFilters);
   const [tab, setTab] = useState("todas");
   const [page, setPage] = useState(1);
+  const [orden, setOrden] = useState("sesion");
+  // Reservas ingresadas en esta pestaña del navegador (la última primero): "Últimas agregadas" las pone arriba.
+  const [recientes, setRecientes] = useState(readRecent);
+  // La recién creada se destaca en la lista.
+  const [justCreated, setJustCreated] = useState(null);
   // Celular: cada tarjeta muestra lo clave; avance y precio se abren con "Más detalles" (ids abiertos).
   const [expanded, setExpanded] = useState(() => new Set());
 
@@ -60,7 +74,8 @@ export default function Reservas({ user, personal = false }) {
   // respetan los filtros, así que siempre suman lo que se ve.
   const filtered = filterReservationList(scopedReservations, filters);
   const counts = tabCounts(filtered, today, hora);
-  const tabRows = filtered.filter((reserva) => matchesTab(tab, reserva, today, hora));
+  // Siempre en un orden fijo: por fecha de sesión (próximas primero) o, si se elige, las últimas agregadas arriba.
+  const tabRows = sortReservations(filtered.filter((reserva) => matchesTab(tab, reserva, today, hora)), today, orden, recientes);
   const hasFilters = filters.busqueda.trim() !== "" || filters.tatuador !== "" || filters.consentimiento !== "" || filters.fecha !== "";
   const artists = reservationArtists(scopedReservations);
   const totalPages = Math.max(1, Math.ceil(tabRows.length / pageSize));
@@ -146,7 +161,17 @@ export default function Reservas({ user, personal = false }) {
 
   async function saveReservation(reserva) {
     await persistReservation(reserva, editingReservation?.id);
-    if (!editingReservation) setPage(1);
+    if (!editingReservation) {
+      // Recién creada: se ve de inmediato, primera en "Últimas agregadas", sin filtros que la oculten.
+      const ids = [String(reserva.id), ...recientes.filter((id) => id !== String(reserva.id))].slice(0, 50);
+      setRecientes(ids);
+      saveRecent(ids);
+      setJustCreated(String(reserva.id));
+      setOrden("agregadas");
+      setTab("todas");
+      setFilters(emptyReservationFilters);
+      setPage(1);
+    }
     // La semana pasa a la de la reserva guardada (si no incluye el día elegido).
     if (!reserva.sesiones.some((item) => item.fecha === selectedDate)) setSelectedDate(reserva.sesiones[0].fecha);
     setMessage(editingReservation ? "Reserva actualizada correctamente." : "Reserva creada correctamente.");
@@ -234,12 +259,20 @@ export default function Reservas({ user, personal = false }) {
           ))}
         </div>
 
+        <div className="reservas-results-bar">
         <p className="reservas-results" role="status">
           {tabRows.length === 0 ? "Sin reservas" : `${pageStart + 1}–${pageStart + visibleReservations.length} de ${tabRows.length}`}
           {tab !== "todas" && ` · ${RESERVATION_TABS.find((item) => item.id === tab).label}`}
           {filters.consentimiento && ` · Consentimiento ${CONSENT_FILTERS.find((item) => item.id === filters.consentimiento).label.toLowerCase()}`}
           {tab === "por-cerrar" && tabRows.length > 0 && " · Ciérralas desde el botón de estado"}
         </p>
+          <label className="reservas-order">
+            <span>Ordenar</span>
+            <select value={orden} onChange={(event) => { setOrden(event.target.value); setPage(1); }}>
+              {RESERVATION_ORDERS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
+        </div>
 
         {tabRows.length === 0 ? (
           <p className="empty-state">
@@ -272,7 +305,7 @@ export default function Reservas({ user, personal = false }) {
                   const canManage = canManageReservation(user, reserva);
                   const open = expanded.has(reserva.id);
                   return (
-                    <tr key={reserva.id} className={`${porCerrar ? "is-pending" : ""}${open ? " is-expanded" : ""}`}>
+                    <tr key={reserva.id} className={`${porCerrar ? "is-pending" : ""}${open ? " is-expanded" : ""}${String(reserva.id) === justCreated ? " is-new" : ""}`}>
                       <td data-label="Tatuador">
                         <button type="button" className="reservas-client" onClick={() => setViewingId(reserva.id)}>{reserva.tatuador}</button>
                         {reserva.zonaCuerpo && <span className="reservas-sub">{reserva.zonaCuerpo}</span>}
