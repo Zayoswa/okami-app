@@ -669,3 +669,38 @@ class SessionCacheTests(unittest.TestCase):
         main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'a', 'role': 'admin', 'name': 'A'}
         api.patch('/api/usuarios/00000000-0000-0000-0000-000000000001/actividad', json={'activo': False})
         self.assertEqual(main._session_cache, {})
+
+
+class UserListFallbackTests(unittest.TestCase):
+    """Si falta la migración 023, la lista de usuarios conserva el RUT (solo pierde el estado pendiente)."""
+
+    def setUp(self):
+        self.api = TestClient(main.app)
+        main.app.dependency_overrides[main.get_current_user] = lambda: {'id': 'a', 'role': 'admin', 'name': 'Admin'}
+        self.addCleanup(main.app.dependency_overrides.clear)
+
+    @patch('main.client')
+    def test_missing_migration_023_keeps_the_rut(self, client):
+        pedidas = []
+
+        def table(name):
+            mock = Mock()
+            if name == 'rol':
+                mock.select.return_value.execute.return_value = SimpleNamespace(data=[{'id': 2, 'nombre': 'Tatuador'}])
+                return mock
+
+            def select(columnas):
+                pedidas.append(columnas)
+                query = Mock()
+                if 'clave_temporal' in columnas:
+                    query.order.return_value.execute.side_effect = APIError({'code': '42703', 'message': 'no existe clave_temporal'})
+                else:
+                    query.order.return_value.execute.return_value = SimpleNamespace(data=[{'id': 't', 'nombre': 'Ana', 'rol': 2, 'rut': '123456785'}])
+                return query
+            mock.select.side_effect = select
+            return mock
+        client.return_value.table.side_effect = table
+        response = self.api.get('/api/usuarios/')
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()[0]['rut'], '123456785')
+        self.assertEqual(len(pedidas), 2)

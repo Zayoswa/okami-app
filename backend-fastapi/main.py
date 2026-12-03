@@ -499,10 +499,18 @@ def activate_account(data: ActivateRequest, jwt: str = Depends(token), user=Depe
 def users(admin=Depends(require_staff)):
     try:
         db = client(admin=True)
-        try:
-            rows = db.table("usuarios").select("id,nombre,rol,modalidad,activo,creado_en,rut,clave_temporal").order("nombre").execute().data
-        except Exception:  # noqa: BLE001 - sin las migraciones 022/023 se listan igual, sin RUT ni estado pendiente
-            rows = db.table("usuarios").select("id,nombre,rol,modalidad,activo,creado_en").order("nombre").execute().data
+        # Sin la migración 023 se listan sin el estado pendiente; sin la 022, tampoco con RUT.
+        rows = None
+        for columnas in ("id,nombre,rol,modalidad,activo,creado_en,rut,clave_temporal",
+                         "id,nombre,rol,modalidad,activo,creado_en,rut",
+                         "id,nombre,rol,modalidad,activo,creado_en"):
+            try:
+                rows = db.table("usuarios").select(columnas).order("nombre").execute().data
+                break
+            except APIError:
+                continue
+        if rows is None:
+            raise HTTPException(503, "No se pudieron cargar los usuarios.")
         roles = {r["id"]: r["nombre"].strip().lower() for r in db.table("rol").select("id,nombre").execute().data}
         return [{**r, "role": roles.get(r["rol"], "")} for r in rows]
     except HTTPException:
